@@ -53,6 +53,11 @@ public final class SummaryTable {
         return list == null ? IntLists.emptyList() : IntLists.unmodifiable(new IntArrayList(list));
     }
 
+    public void clear() {
+        counts.clear();
+        locations.clear();
+    }
+
     public int itemKinds() {
         return counts.size();
     }

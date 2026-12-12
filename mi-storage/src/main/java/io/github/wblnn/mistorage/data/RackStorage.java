@@ -1,0 +1,213 @@
+package io.github.wblnn.mistorage.data;
+
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+
+import java.util.UUID;
+import java.util.function.Predicate;
+
+/**
+ * 货架存储核心：库位索引 + 汇总表 + 托盘登记簿三者的唯一同步点。
+ *
+ * <p>不依赖多方块成型，也不碰世界——所有操作都是纯状态变更，
+ * 因此可以脱离 GameTest 单独单测。库位顺序填充：从 0 开始找第一个空位。</p>
+ */
+public final class RackStorage {
+    /** 托盘登记簿的最小契约，便于单测替换成内存实现。 */
+    public interface PalletStore {
+        PalletRecord get(UUID id);
+
+        void update(UUID id, PalletRecord record);
+
+        void remove(UUID id);
+
+        UUID create(Item item, int count, Batch batch);
+    }
+
+    private final LocationIndex index;
+    private final SummaryTable summary;
+    private final PalletStore store;
+
+    public RackStorage(int slots, PalletStore store) {
+        if (slots <= 0) {
+            throw new IllegalArgumentException("库位数必须为正: " + slots);
+        }
+        this.index = new LocationIndex(slots);
+        this.summary = new SummaryTable();
+        this.store = store;
+    }
+
+    public LocationIndex index() {
+        return index;
+    }
+
+    public SummaryTable summary() {
+        return summary;
+    }
+
+    public PalletStore store() {
+        return store;
+    }
+
+    public int slots() {
+        return index.size();
+    }
+
+    /** 三表口径下的托盘总量（按物品个数计）。 */
+    public long totalCount() {
+        long total = 0;
+        for (int loc = 0; loc < index.size(); loc++) {
+            UUID id = index.get(loc);
+            if (id != null) {
+                PalletRecord record = store.get(id);
+                if (record != null) {
+                    total += record.count();
+                }
+            }
+        }
+        return total;
+    }
+
+    // ---------------- 整托级 ----------------
+
+    /** 顺序填充：放到第一个空库位。满架返回 -1。 */
+    public int insertPallet(PalletRecord record) {
+        int slot = firstFree();
+        if (slot < 0) {
+            return -1;
+        }
+        store.update(record.id(), record);
+        index.set(slot, record.id());
+        summary.add(record.item(), record.count(), slot);
+        return slot;
+    }
+
+    /** 整托取出；空位返回 null。 */
+    public PalletRecord extractPallet(int loc) {
+        UUID id = index.get(loc);
+        if (id == null) {
+            return null;
+        }
+        PalletRecord record = store.get(id);
+        index.set(loc, null);
+        if (record != null) {
+            summary.remove(record.item(), record.count(), loc);
+        }
+        return record;
+    }
+
+    private int firstFree() {
+        for (int loc = 0; loc < index.size(); loc++) {
+            if (index.get(loc) == null) {
+                return loc;
+            }
+        }
+        return -1;
+    }
+
+    // ---------------- 物品级（Core commit 走这条） ----------------
+
+    /** 取第一个匹配的托盘里的物品，最多 max 个；simulate 不改状态。 */
+    public ItemStack extract(Predicate<ItemStack> filter, int max, boolean simulate) {
+        if (max <= 0) {
+            return ItemStack.EMPTY;
+        }
+        for (int loc = 0; loc < index.size(); loc++) {
+            UUID id = index.get(loc);
+            if (id == null) {
+                continue;
+            }
+            PalletRecord record = store.get(id);
+            if (record == null) {
+                continue;
+            }
+            ItemStack probe = new ItemStack(record.item());
+            if (!filter.test(probe)) {
+                continue;
+            }
+            int taken = Math.min(max, record.count());
+            if (!simulate) {
+                int left = record.count() - taken;
+                if (left <= 0) {
+                    summary.remove(record.item(), taken, loc);
+                    index.set(loc, null);
+                    store.remove(id);
+                } else {
+                    summary.remove(record.item(), taken, loc);
+                    store.update(id, new PalletRecord(record.id(), record.item(), left,
+                            record.label(), record.batch()));
+                }
+            }
+            return new ItemStack(record.item(), taken);
+        }
+        return ItemStack.EMPTY;
+    }
+
+    /** 放回物品：先塞同类托盘的剩余空间，再顺序开新托。返回放不进的余量。 */
+    public ItemStack insert(ItemStack stack, boolean simulate) {
+        if (stack.isEmpty()) {
+            return ItemStack.EMPTY;
+        }
+        ItemStack remaining = stack.copy();
+        int capacityPerPallet = 16 * 64;
+
+        for (int loc = 0; loc < index.size() && !remaining.isEmpty(); loc++) {
+            UUID id = index.get(loc);
+            if (id == null) {
+                continue;
+            }
+            PalletRecord record = store.get(id);
+            if (record == null || record.item() != remaining.getItem()) {
+                continue;
+            }
+            int room = capacityPerPallet - record.count();
+            if (room <= 0) {
+                continue;
+            }
+            int moved = Math.min(room, remaining.getCount());
+            if (!simulate) {
+                summary.add(record.item(), moved, loc);
+                store.update(id, new PalletRecord(record.id(), record.item(), record.count() + moved,
+                        record.label(), record.batch()));
+            }
+            remaining.shrink(moved);
+        }
+
+        while (!remaining.isEmpty()) {
+            int slot = firstFree();
+            if (slot < 0) {
+                break;
+            }
+            int moved = Math.min(capacityPerPallet, remaining.getCount());
+            if (!simulate) {
+                UUID id = store.create(remaining.getItem(), moved, null);
+                PalletRecord record = store.get(id);
+                index.set(slot, id);
+                summary.add(record.item(), moved, slot);
+            }
+            remaining.shrink(moved);
+        }
+        return remaining;
+    }
+
+    // ---------------- 存档 ----------------
+
+    public CompoundTag save() {
+        return index.save();
+    }
+
+    public void load(CompoundTag tag) {
+        index.load(tag);
+        summary.clear();
+        for (int loc = 0; loc < index.size(); loc++) {
+            UUID id = index.get(loc);
+            if (id != null) {
+                PalletRecord record = store.get(id);
+                if (record != null) {
+                    summary.add(record.item(), record.count(), loc);
+                }
+            }
+        }
+    }
+}
