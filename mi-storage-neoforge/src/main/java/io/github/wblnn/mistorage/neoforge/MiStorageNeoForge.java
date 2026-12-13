@@ -58,5 +58,8 @@ public final class MiStorageNeoForge {
         // 工业箱是容器，不限速（限速在存取口）
         event.registerBlockEntity(Capabilities.ItemHandler.BLOCK, MiStorageBlockEntities.CRATE.get(),
                 (be, side) -> new InvWrapper(be));
+        // 存取口：无缓冲，ItemHandler 直接把 insert/extract 转发到邻接货架（受 TokenBucket 限速）
+        event.registerBlockEntity(Capabilities.ItemHandler.BLOCK, MiStorageBlockEntities.ACCESS_PORT.get(),
+                (be, side) -> new io.github.wblnn.mistorage.neoforge.port.PortItemHandler(be));
     }
 }

@@ -7,7 +7,7 @@ import io.github.wblnn.mistorage.neoforge.pallet.PalletBlock;
 import io.github.wblnn.mistorage.neoforge.rack.RackBayBlock;
 import io.github.wblnn.mistorage.neoforge.rack.RackControllerBlock;
 import io.github.wblnn.mistorage.neoforge.pallet.PalletItem;
-import io.github.wblnn.mistorage.port.AccessPortBlock;
+import io.github.wblnn.mistorage.neoforge.port.AccessPortBlock;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.neoforged.neoforge.registries.DeferredBlock;
 import net.neoforged.neoforge.registries.DeferredItem;

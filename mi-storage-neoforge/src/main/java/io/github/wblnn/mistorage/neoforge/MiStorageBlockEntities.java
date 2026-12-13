@@ -43,5 +43,16 @@ public final class MiStorageBlockEntities {
         ).build(null);
     }
 
+    /** 存取口：无自有缓冲，insert/extract 转发到邻接宿主的 RackStorage。 */
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<io.github.wblnn.mistorage.neoforge.port.AccessPortBlockEntity>> ACCESS_PORT =
+            BLOCK_ENTITIES.register("access_port", MiStorageBlockEntities::createAccessPortType);
+
+    private static BlockEntityType<io.github.wblnn.mistorage.neoforge.port.AccessPortBlockEntity> createAccessPortType() {
+        return BlockEntityType.Builder.of(
+                (pos, state) -> new io.github.wblnn.mistorage.neoforge.port.AccessPortBlockEntity(pos, state),
+                MiStorageBlocks.ACCESS_PORT.get()
+        ).build(null);
+    }
+
     private MiStorageBlockEntities() {}
 }

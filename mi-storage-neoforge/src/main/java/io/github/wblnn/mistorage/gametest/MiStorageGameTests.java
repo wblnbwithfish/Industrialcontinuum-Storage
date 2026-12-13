@@ -28,7 +28,7 @@ import io.github.wblnn.mistorage.logic.RackLogic;
 import io.github.wblnn.mistorage.neoforge.MiStorageBlocks;
 import io.github.wblnn.mistorage.neoforge.rack.RackControllerBlockEntity;
 import io.github.wblnn.mistorage.plc.LocQueryCommand;
-import io.github.wblnn.mistorage.port.AccessPortBlock;
+import io.github.wblnn.mistorage.neoforge.port.AccessPortBlock;
 import io.github.wblnn.mistorage.port.AccessPortEndpoint;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
