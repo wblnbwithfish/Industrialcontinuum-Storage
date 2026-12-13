@@ -125,3 +125,16 @@ net/neoforged/neoforge/21.1.268/
   content filter 里加上 `io.github.muxue1230.mi`；镜像本来就排在 repositories 第 0 位。
   换到网络正常的机器时，去掉本地镜像也能正常解析。
 - 回归：`:mi-storage:test` 21 绿、`runGameTestServer` 11 绿，业务代码零改动。
+## 12. Core 发布 jar 缺 gametest 包（不许升到 0.2.0）+ run/mods 会累积
+
+**不要**把 libs/ 里的 Core jar 换成 modern-industry-neoforge-0.2.0.jar：
+官方 release 0.1.0 与 0.2.0 的 jar 都**不含** 
+eoforge/gametest/ 包，而 0.2.0 的
+MiNeoForge 构造器引用了 ThirdPartyControllerFixture，于是 mod 构造期就
+NoClassDefFoundError，任何把 Core 发布 jar 放进 un/mods 的衍生模组都起不来。
+（理由与证据见分支 eat/c1-core-controller 的 PREP-NOTES §12 详细版。）
+
+**run/mods 会累积**：syncMiJar 是 Copy 任务，只拷不删。换了 Core jar 版本后
+必须先删 mi-storage-neoforge/run/mods/modern-industry-neoforge-*.jar，
+否则新旧两个 jar 同时在场 —— 这次就踩到了（表现为同样的 NoClassDefFoundError，
+误判成 0.1.0 也有问题）。
