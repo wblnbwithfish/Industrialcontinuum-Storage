@@ -4,6 +4,7 @@ import io.github.muxue1230.mi.api.MiApi;
 import io.github.wblnn.mistorage.MiStorage;
 import io.github.wblnn.mistorage.MiStorageIds;
 import io.github.wblnn.mistorage.neoforge.client.MiStorageClient;
+import io.github.wblnn.mistorage.neoforge.pallet.PalletItem;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
@@ -41,6 +42,10 @@ public final class MiStorageNeoForge {
         }
 
         try {
+            // 逻辑模块不能引用 PalletItem，托盘物化器只能在这里注入 —— 且必须在 init() 之前，
+            // init() 会把捕获到的物化器闭包进 mi_storage:rack 的工厂。
+            MiStorage.setPalletMaterializer(
+                    record -> PalletItem.withPallet(MiStorageBlocks.PALLET_ITEM.get(), record.id()));
             MiStorage.init();
             MiApi.Internal.markStorageInstalled();
             LOGGER.info("[mi_storage] 注册完成, storage().installed()={}", MiApi.storage().installed());

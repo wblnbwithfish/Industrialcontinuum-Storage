@@ -1,0 +1,7 @@
+{
+  "field": "wms_data",
+  "icon": "mi_storage:access_port",
+  "unlocks": [
+    "mi_storage:access_port"
+  ]
+}

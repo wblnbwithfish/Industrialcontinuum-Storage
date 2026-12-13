@@ -3,6 +3,8 @@ package io.github.wblnn.mistorage.neoforge.rack;
 import com.mojang.serialization.MapCodec;
 import io.github.wblnn.mistorage.neoforge.MiStorageBlockEntities;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.BaseEntityBlock;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -29,5 +31,28 @@ public class RackControllerBlock extends BaseEntityBlock {
     @Override
     public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
         return new RackControllerBlockEntity(MiStorageBlockEntities.RACK_CONTROLLER.get(), pos, state);
+    }
+
+    /**
+     * 玩家破坏：**创造模式不掉内容**，生存模式在这里掉。
+     * {@code dropContents} 会打标记，后面的 {@code onRemove} 就不会重复掉。
+     */
+    @Override
+    public BlockState playerWillDestroy(Level level, BlockPos pos, BlockState state, Player player) {
+        if (!level.isClientSide && !player.isCreative()
+                && level.getBlockEntity(pos) instanceof RackControllerBlockEntity rack) {
+            rack.dropContents(level, pos);
+        }
+        return super.playerWillDestroy(level, pos, state, player);
+    }
+
+    /** 非玩家路径（爆炸 / {@code /setblock} / 活塞）：onRemove 兜底，标记保证只掉一次。 */
+    @Override
+    protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean movedByPiston) {
+        if (!state.is(newState.getBlock()) && !level.isClientSide
+                && level.getBlockEntity(pos) instanceof RackControllerBlockEntity rack) {
+            rack.dropContents(level, pos);
+        }
+        super.onRemove(state, level, pos, newState, movedByPiston);
     }
 }

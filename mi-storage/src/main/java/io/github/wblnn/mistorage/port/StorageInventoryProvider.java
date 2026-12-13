@@ -1,48 +1,97 @@
 package io.github.wblnn.mistorage.port;
 
+import io.github.muxue1230.mi.api.inventory.InventoryHandle;
 import io.github.muxue1230.mi.api.inventory.InventoryProvider;
 import io.github.muxue1230.mi.api.inventory.InventoryView;
+import io.github.wblnn.mistorage.data.PalletRecord;
+import io.github.wblnn.mistorage.data.RackStorage;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.entity.BlockEntity;
 
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
 
 /**
  * 仓储整库视图提供者（priority 10，优先于 Core 的单方块能力）。
  *
- * <p>WP4 之前还没有真正的控制器方块实体，所以这里用一张「位置 → 视图」的绑定表顶替：
- * 控制器成型时绑定自己的整库视图，拆除时解绑。绑定是运行期状态，不存档。</p>
+ * <p>真实解析：{@code pos} 处的方块实体实现 {@link RackHost} 就交出它的整库状态，
+ * 否则返回 {@code null} 交给下一优先级的来源（Core 的单方块能力）。</p>
+ *
+ * <p>视图口径（计费按这个走）：{@code slots()} = **占用库位数**，
+ * {@code get(i)} = 第 i 个占用库位的（物品, 数量）副本，按库位升序。
+ * 空库位不进视图，所以「空闲库位」不等于「空槽」。</p>
+ *
+ * <p>没有宿主时不再返回 {@link InventoryView#EMPTY}：那会把整库来源钉死成空，
+ * 让后面优先级更低的来源永远轮不到。</p>
  */
 public final class StorageInventoryProvider implements InventoryProvider {
     public static final StorageInventoryProvider INSTANCE = new StorageInventoryProvider();
 
-    private static final Map<String, InventoryView> BOUND = new ConcurrentHashMap<>();
-
     private StorageInventoryProvider() {}
-
-    private static String key(ServerLevel level, BlockPos pos) {
-        return level.dimension().location() + "@" + pos.asLong();
-    }
-
-    /** 绑定某仓位的整库视图；控制器成型时调用。传 null 等价于解绑。 */
-    public static void bind(ServerLevel level, BlockPos pos, InventoryView view) {
-        if (view == null) {
-            BOUND.remove(key(level, pos));
-        } else {
-            BOUND.put(key(level, pos), view);
-        }
-    }
-
-    /** 解绑；控制器拆除或失效时调用。 */
-    public static void unbind(ServerLevel level, BlockPos pos) {
-        BOUND.remove(key(level, pos));
-    }
 
     @Override
     public InventoryView view(ServerLevel level, BlockPos pos, Direction side) {
-        InventoryView bound = BOUND.get(key(level, pos));
-        return bound == null ? InventoryView.EMPTY : bound;
+        RackHost host = hostAt(level, pos);
+        if (host == null) {
+            return null;
+        }
+        return snapshot(host.storage());
+    }
+
+    @Override
+    public InventoryHandle handle(ServerLevel level, BlockPos pos, Direction side) {
+        RackHost host = hostAt(level, pos);
+        return host == null ? null : new RackInventoryHandle(host.storage());
+    }
+
+    /** 取宿主；区块没加载、方块实体不存在、或没实现 {@link RackHost} 都算没有宿主。 */
+    private static RackHost hostAt(ServerLevel level, BlockPos pos) {
+        if (level == null || pos == null || !level.isLoaded(pos)) {
+            return null;
+        }
+        BlockEntity be = level.getBlockEntity(pos);
+        return be instanceof RackHost host ? host : null;
+    }
+
+    private static InventoryView snapshot(RackStorage storage) {
+        List<ItemStack> stacks = new ArrayList<>();
+        for (int loc = 0; loc < storage.slots(); loc++) {
+            UUID id = storage.index().get(loc);
+            if (id == null) {
+                continue;
+            }
+            PalletRecord record = storage.store().get(id);
+            if (record == null) {
+                continue;
+            }
+            stacks.add(new ItemStack(record.item(), record.count()));
+        }
+        return new SnapshotView(stacks);
+    }
+
+    /** 当前 tick 的快照；{@code get} 一律返回副本。 */
+    private static final class SnapshotView implements InventoryView {
+        private final List<ItemStack> stacks;
+
+        SnapshotView(List<ItemStack> stacks) {
+            this.stacks = stacks;
+        }
+
+        @Override
+        public int slots() {
+            return stacks.size();
+        }
+
+        @Override
+        public ItemStack get(int slot) {
+            if (slot < 0 || slot >= stacks.size()) {
+                return ItemStack.EMPTY;
+            }
+            return stacks.get(slot).copy();
+        }
     }
 }

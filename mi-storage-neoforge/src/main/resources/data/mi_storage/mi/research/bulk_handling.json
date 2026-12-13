@@ -1,0 +1,10 @@
+{
+  "field": "bulk_handling",
+  "icon": "mi_storage:cage",
+  "unlocks": [
+    "mi_storage:industrial_crate_stainless",
+    "mi_storage:rack_controller",
+    "mi_storage:rack_bay",
+    "mi_storage:access_port"
+  ]
+}

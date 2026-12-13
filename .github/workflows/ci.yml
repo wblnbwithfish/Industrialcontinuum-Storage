@@ -1,0 +1,102 @@
+name: CI
+
+# 照母项目（Nexa-MC/ModernIndustry）的 .github/workflows/ci.yml 改：
+# 单模块 unit-test / build / gametest 拆成独立 job，gametest 单独一条，超时给够。
+#
+# 与母项目的差异：
+#   1. 本仓库是 sha1 对象格式，actions/checkout 正常可用（母项目是 sha256，要手动浅取）；
+#   2. 运行期硬前置 Core fat jar 不入库（libs/ 在 .gitignore 里），CI 必须自己拉一份；
+#   3. 不做 balance-check：本仓库还没有 tools/balance_check.py 这类脚本。
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  GRADLE_OPTS: -Dorg.gradle.daemon=false
+
+jobs:
+  unit-test:
+    name: test (mi-storage)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v5
+      - run: chmod +x gradlew
+      # 不要跑全量 gradlew test：Gradle 9.2.1 在多模块收尾时会卡住（母项目同样规避）。
+      - name: Unit tests
+        run: ./gradlew :mi-storage:test --no-daemon --console=plain
+      - name: Test reports
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: test-report-mi-storage
+          path: mi-storage/build/reports/tests
+
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v5
+      - run: chmod +x gradlew
+      - name: Build mod jar
+        run: ./gradlew :mi-storage-neoforge:build --no-daemon --console=plain
+      - uses: actions/upload-artifact@v5
+        with:
+          name: mi-storage-jar
+          path: mi-storage-neoforge/build/libs/*.jar
+
+  gametest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v5
+      - run: chmod +x gradlew
+      # Core fat jar 是运行期硬前置（syncMiJar 把它同步到 run/mods），而 libs/ 不入库。
+      # 默认取母项目的 release 构件（公开、无需 token）；要跟最新 main 就设仓库变量
+      # MI_CORE_JAR_URL 指向自己的镜像/内网地址。
+      - name: Fetch Core fat jar
+        env:
+          CORE_JAR_URL: ${{ vars.MI_CORE_JAR_URL }}
+        run: |
+          set -euo pipefail
+          mkdir -p libs
+          URL="${CORE_JAR_URL:-https://github.com/Nexa-MC/ModernIndustry/releases/download/v0.1.0/modern-industry-neoforge-0.1.0.jar}"
+          echo "Core jar: $URL"
+          curl -fsSL --retry 3 --retry-delay 5 -o libs/modern-industry-neoforge-0.1.0.jar "$URL"
+          ls -l libs
+      # 注意：CI 上不能加 --offline（缓存是空的，那是本机无网时的临时手段）。
+      - name: GameTest server
+        run: |
+          set -o pipefail
+          ./gradlew syncMiJar :mi-storage-neoforge:runGameTestServer --no-daemon --console=plain 2>&1 | tee gametest.log
+          grep -E "All [0-9]+ required tests passed" gametest.log
+      - name: GameTest log
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: gametest-log
+          path: gametest.log

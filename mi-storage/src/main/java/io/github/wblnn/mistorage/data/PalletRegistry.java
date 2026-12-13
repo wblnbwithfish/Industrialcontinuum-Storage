@@ -17,8 +17,11 @@ import java.util.UUID;
  *
  * <p>满托物品只带 UUID 组件，托盘内容与批次全部记在这里，避免污染物品 NBT。
  * 一托一物，不做混装。</p>
+ *
+ * <p>它同时是 {@link RackStorage.PalletStore} 的**生产环境唯一实现**；
+ * 内存版实现只出现在测试源集（{@code TestPalletStore}）。</p>
  */
-public final class PalletRegistry extends SavedData {
+public final class PalletRegistry extends SavedData implements RackStorage.PalletStore {
     public static final String DATA_NAME = "mi_storage_pallets";
 
     private final Map<UUID, PalletRecord> pallets = new LinkedHashMap<>();

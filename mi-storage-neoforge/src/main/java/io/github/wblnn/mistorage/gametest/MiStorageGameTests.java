@@ -22,12 +22,14 @@ import io.github.muxue1230.mi.api.storage.StorageEvent;
 import io.github.muxue1230.mi.api.unit.Temperature;
 import io.github.wblnn.mistorage.MiStorageIds;
 import io.github.wblnn.mistorage.condition.FrozenCondition;
+import io.github.wblnn.mistorage.data.PalletRegistry;
+import io.github.wblnn.mistorage.data.RackStorage;
 import io.github.wblnn.mistorage.logic.RackLogic;
 import io.github.wblnn.mistorage.neoforge.MiStorageBlocks;
+import io.github.wblnn.mistorage.neoforge.rack.RackControllerBlockEntity;
 import io.github.wblnn.mistorage.plc.LocQueryCommand;
 import io.github.wblnn.mistorage.port.AccessPortBlock;
 import io.github.wblnn.mistorage.port.AccessPortEndpoint;
-import io.github.wblnn.mistorage.port.StorageInventoryProvider;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
@@ -195,18 +197,36 @@ public final class MiStorageGameTests {
         logic.tick(ctx, 1);
         helper.assertValueEqual(MachineStatus.IDLE, ctx.status(), "无任务时应空闲");
 
-        ItemStack leftover = logic.insert(iron(64), logic.capacity(1));
-        helper.assertTrue(leftover.isEmpty(), "空货架应能整堆接收 64 个铁锭");
-        helper.assertValueEqual(64, logic.totalCount(), "货架内总量应为 64");
+        // 语义：一库位 = 一托 = 16 堆（16×64 = 1024 个），不是一库位一堆。
+        int perPallet = 16 * 64;
+        int slots = logic.capacity(1);
+        ItemStack leftover = logic.storage().insert(iron(slots * perPallet), false);
+        helper.assertTrue(leftover.isEmpty(), "空货架应能放下 " + slots + " 整托");
+        helper.assertValueEqual(slots * perPallet, (int) logic.storage().totalCount(),
+                "总量应为 库位数 × 一托");
 
-        ItemStack overflow = logic.insert(iron(77), 1);
-        helper.assertValueEqual(77, overflow.getCount(), "仅 1 个库位且已被占满同类堆，第 78 个起应放不下");
+        ItemStack overflow = logic.storage().insert(iron(1), false);
+        helper.assertValueEqual(1, overflow.getCount(),
+                "所有库位都已满托，再多 1 个也应放不下");
 
         RecordingDropSink sink = new RecordingDropSink();
-        int before = logic.totalCount();
+        int before = (int) logic.storage().totalCount();
         logic.onDismantled(ctx, sink);
-        helper.assertValueEqual(before, sink.itemTotal(), "拆除掉落总量必须等于原库存");
-        helper.assertValueEqual(0, logic.totalCount(), "拆除后控制器内不应再保留物品");
+
+        // 掉落物是「一托一个」的托盘物品（count=1），内容不在物品上，
+        // 所以守恒要按 UUID 回查登记簿来算，不能累加 ItemStack 的 count。
+        PalletRegistry registry = PalletRegistry.get(level);
+        int droppedItems = 0;
+        for (ItemStack stack : sink.dropped) {
+            java.util.UUID id = io.github.wblnn.mistorage.neoforge.pallet.PalletItem.palletId(stack);
+            helper.assertTrue(id != null, "掉落的托盘物品应带 mi_storage:pallet_id 组件");
+            io.github.wblnn.mistorage.data.PalletRecord record = registry.get(id);
+            helper.assertTrue(record != null, "掉落的托盘 UUID 应能在登记簿里查到内容");
+            droppedItems += record.count();
+        }
+        helper.assertValueEqual(slots, sink.dropped.size(), "每个满托应掉一个托盘物品");
+        helper.assertValueEqual(before, droppedItems, "拆除掉落总量（按登记簿回查）必须等于原库存");
+        helper.assertValueEqual(0L, logic.storage().totalCount(), "拆除后控制器内不应再保留物品");
         helper.assertFalse(ctx.active(), "拆除后控制器应停止");
         helper.succeed();
     }
@@ -377,26 +397,26 @@ public final class MiStorageGameTests {
         ServerLevel level = helper.getLevel();
         BlockPos pos = helper.absolutePos(BlockPos.ZERO);
 
-        // 先建立「有货」的整库视图：绑到 priority 10 的 StorageInventoryProvider 上
-        List<ItemStack> contents = List.of(iron(64), iron(32), new ItemStack(Items.COPPER_INGOT, 16));
-        InventoryView backed = new InventoryView() {
-            @Override
-            public int slots() {
-                return contents.size();
-            }
+        // 真实宿主：priority 10 的 provider 直接从方块实体解析整库，
+        // 不再使用 WP1 期间的测试专用绑定点（bind/unbind 已删除）。
+        helper.setBlock(BlockPos.ZERO, MiStorageBlocks.RACK_CONTROLLER.get());
+        helper.assertTrue(level.getBlockEntity(pos) instanceof RackControllerBlockEntity,
+                "货架控制器方块实体应已创建");
+        RackControllerBlockEntity host = (RackControllerBlockEntity) level.getBlockEntity(pos);
 
-            @Override
-            public ItemStack get(int slot) {
-                return contents.get(slot).copy();
-            }
-        };
-        StorageInventoryProvider.bind(level, pos, backed);
+        // 三托：铁 64 + 铁 32 + 铜 16（显式建托，保留「一库位一托」的库位粒度）
+        PalletRegistry registry = PalletRegistry.get(level);
+        RackStorage storage = host.storage();
+        storage.insertPallet(registry.get(registry.create(Items.IRON_INGOT, 64, null)));
+        storage.insertPallet(registry.get(registry.create(Items.IRON_INGOT, 32, null)));
+        storage.insertPallet(registry.get(registry.create(Items.COPPER_INGOT, 16, null)));
 
         InventoryView view = inv.view(level, pos, Direction.UP);
-        helper.assertValueEqual(3, view.slots(), "view 应来自 priority 10 的 provider 绑定");
-        helper.assertTrue(view.get(0).is(Items.IRON_INGOT), "第 0 槽应是铁锭（来自 provider）");
+        helper.assertTrue(view != null, "view 应来自 priority 10 的 StorageInventoryProvider");
+        helper.assertValueEqual(3, view.slots(), "占用 3 个库位，视图应有 3 槽");
+        helper.assertTrue(view.get(0).is(Items.IRON_INGOT), "第 0 槽应是铁锭");
         helper.assertValueEqual(64, view.get(0).getCount(), "第 0 槽数量应为 64");
-        helper.assertTrue(view.get(2).is(Items.COPPER_INGOT), "第 2 槽应是铜锭（来自 provider）");
+        helper.assertTrue(view.get(2).is(Items.COPPER_INGOT), "第 2 槽应是铜锭");
         helper.assertValueEqual(16, view.get(2).getCount(), "第 2 槽数量应为 16");
 
         ItemStack template = iron(1);
@@ -427,7 +447,6 @@ public final class MiStorageGameTests {
             helper.assertFalse(stillListed, "TTL 到期后预留应自动释放");
             helper.assertValueEqual(96L, inv.available(level, pos, template),
                     "TTL 到期后可用量应恢复");
-            StorageInventoryProvider.unbind(level, pos);
             helper.succeed();
         });
     }

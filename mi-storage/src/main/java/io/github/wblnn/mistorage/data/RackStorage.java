@@ -106,14 +106,50 @@ public final class RackStorage {
         return -1;
     }
 
+    /**
+     * 拆除用：按库位顺序取出全部托盘记录，并清空库位索引与汇总表。
+     *
+     * <p><b>不动登记簿</b>：拆下来的托盘物品只带 UUID 组件，内容仍要靠登记簿查。
+     * 记录一旦删掉，掉落物就成了空托、内容凭空消失 —— 守恒不变量要求记录留着。</p>
+     *
+     * @return 按库位升序的记录快照；空架返回空列表
+     */
+    public java.util.List<PalletRecord> drain() {
+        java.util.List<PalletRecord> drained = new java.util.ArrayList<>();
+        for (int loc = 0; loc < index.size(); loc++) {
+            UUID id = index.get(loc);
+            if (id == null) {
+                continue;
+            }
+            PalletRecord record = store.get(id);
+            index.set(loc, null);
+            if (record != null) {
+                summary.remove(record.item(), record.count(), loc);
+                drained.add(record);
+            }
+        }
+        return drained;
+    }
+
     // ---------------- 物品级（Core commit 走这条） ----------------
 
-    /** 取第一个匹配的托盘里的物品，最多 max 个；simulate 不改状态。 */
+    /**
+     * 取物品，最多 {@code max} 个；simulate 不改状态。
+     *
+     * <p><b>跨托累计</b>：一托一物，同一个物品可能散在多托里，而 Core 的
+     * {@code commit} 是「全有或全无」——只从一托取会让它误判 SHORTAGE。
+     * 所以这里沿库位顺序累加，直到凑够 {@code max} 或没有可取的托。</p>
+     *
+     * <p>过滤谓词可能匹配多种物品；为保证返回值是**一种**物品，
+     * 一旦开始取就只继续取同种物品，遇到别的种类就跳过。</p>
+     */
     public ItemStack extract(Predicate<ItemStack> filter, int max, boolean simulate) {
         if (max <= 0) {
             return ItemStack.EMPTY;
         }
-        for (int loc = 0; loc < index.size(); loc++) {
+        Item taken = null;
+        int total = 0;
+        for (int loc = 0; loc < index.size() && total < max; loc++) {
             UUID id = index.get(loc);
             if (id == null) {
                 continue;
@@ -122,26 +158,33 @@ public final class RackStorage {
             if (record == null) {
                 continue;
             }
-            ItemStack probe = new ItemStack(record.item());
-            if (!filter.test(probe)) {
+            if (taken != null && record.item() != taken) {
                 continue;
             }
-            int taken = Math.min(max, record.count());
+            if (!filter.test(new ItemStack(record.item()))) {
+                continue;
+            }
+            int take = Math.min(max - total, record.count());
+            if (take <= 0) {
+                continue;
+            }
+            if (taken == null) {
+                taken = record.item();
+            }
+            total += take;
             if (!simulate) {
-                int left = record.count() - taken;
+                int left = record.count() - take;
+                summary.remove(record.item(), take, loc);
                 if (left <= 0) {
-                    summary.remove(record.item(), taken, loc);
                     index.set(loc, null);
                     store.remove(id);
                 } else {
-                    summary.remove(record.item(), taken, loc);
                     store.update(id, new PalletRecord(record.id(), record.item(), left,
                             record.label(), record.batch()));
                 }
             }
-            return new ItemStack(record.item(), taken);
         }
-        return ItemStack.EMPTY;
+        return taken == null ? ItemStack.EMPTY : new ItemStack(taken, total);
     }
 
     /** 放回物品：先塞同类托盘的剩余空间，再顺序开新托。返回放不进的余量。 */
