@@ -54,6 +54,11 @@ public final class MiStorageBlocks {
     public static final DeferredBlock<RackBayBlock> RACK_BAY =
             BLOCKS.register("rack_bay", MiStorageBlocks::createRackBay);
 
+    /** 称重台（S1-3）：红石输出=填充比例 0-15；数据点供 PLC 读。 */
+    public static final DeferredBlock<io.github.wblnn.mistorage.neoforge.weigh.WeighScaleBlock> WEIGH_SCALE =
+            BLOCKS.register("weigh_scale", () -> new io.github.wblnn.mistorage.neoforge.weigh.WeighScaleBlock(
+                    BlockBehaviour.Properties.of().strength(2.0f).noOcclusion()));
+
     /** 分拣器（S1-2）：单方块，按标签/物品 id 分向；PLC 信号留 S2b。 */
     public static final DeferredBlock<io.github.wblnn.mistorage.neoforge.sorter.SorterBlock> SORTER =
             BLOCKS.register("sorter", () -> new io.github.wblnn.mistorage.neoforge.sorter.SorterBlock(
@@ -93,6 +98,7 @@ public final class MiStorageBlocks {
         ITEMS.registerSimpleBlockItem(RACK_BAY);
         ITEMS.registerSimpleBlockItem(ROLLER);
         ITEMS.registerSimpleBlockItem(SORTER);
+        ITEMS.registerSimpleBlockItem(WEIGH_SCALE);
 
     }
 

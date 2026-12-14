@@ -75,5 +75,15 @@ public final class MiStorageBlockEntities {
                 MiStorageBlocks.SORTER.get()
         ).build(null);
     }
+    /** 称重台：1 整托单元，读填充度出红石/数据点。 */
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<io.github.wblnn.mistorage.neoforge.weigh.WeighScaleBlockEntity>> WEIGH_SCALE =
+            BLOCK_ENTITIES.register("weigh_scale", MiStorageBlockEntities::createWeighScaleType);
+
+    private static BlockEntityType<io.github.wblnn.mistorage.neoforge.weigh.WeighScaleBlockEntity> createWeighScaleType() {
+        return BlockEntityType.Builder.of(
+                (pos, state) -> new io.github.wblnn.mistorage.neoforge.weigh.WeighScaleBlockEntity(pos, state),
+                MiStorageBlocks.WEIGH_SCALE.get()
+        ).build(null);
+    }
     private MiStorageBlockEntities() {}
 }

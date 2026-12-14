@@ -14,5 +14,6 @@
     "gui.mi_storage.rack.summary":  "Occupied %s  Free %s  Page %s/%s",
     "gui.mi_storage.rack.frozen":  "Structure invalid - repair with a wrench",
     "block.mi_storage.roller":  "Roller Conveyor",
-    "block.mi_storage.sorter":  "Sorter"
+    "block.mi_storage.sorter":  "Sorter",
+    "block.mi_storage.weigh_scale":  "Weigh Scale"
 }
