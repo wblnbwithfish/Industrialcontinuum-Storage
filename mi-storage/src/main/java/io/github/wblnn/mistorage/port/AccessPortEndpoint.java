@@ -12,7 +12,11 @@ import java.util.function.Predicate;
 
 /**
  * 存取口端点：未成型时拒绝一切进出；成型后 insert 受 {@link TokenBucket} 限速。
+ *
+ * @deprecated 生产路径已改走 neoforge 侧的 {@code AccessPortBlockEntity}（邻接接线 +
+ *     整托/散件分流）。本类现仅被 WP1 的用例使用，待 C1 合并后删除。
  */
+@Deprecated(forRemoval = true)
 public final class AccessPortEndpoint implements ItemEndpoint, PortRateLimit.Limited {
     private final PortRateLimit limit;
     private final TokenBucket bucket;

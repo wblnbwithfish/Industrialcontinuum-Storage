@@ -4,6 +4,7 @@ import io.github.muxue1230.mi.api.port.ItemEndpoint;
 import io.github.muxue1230.mi.api.port.PortRateLimit;
 import io.github.muxue1230.mi.api.port.TokenBucket;
 import io.github.wblnn.mistorage.neoforge.MiStorageBlockEntities;
+import io.github.wblnn.mistorage.neoforge.MiStorageConfig;
 import io.github.wblnn.mistorage.port.RackHost;
 import io.github.wblnn.mistorage.port.RackInventoryHandle;
 import io.github.muxue1230.mi.api.inventory.InventoryHandle;
@@ -41,13 +42,13 @@ public class AccessPortBlockEntity extends BlockEntity implements ItemEndpoint, 
      * <p>Core 的服务端配置键是 {@code ports.itemsPerTick}（默认 64），但 mi-api 0.5.0
      * 没有公开读取该配置的入口 —— 所以这里锁默认值，等 API 补配置访问器再接。</p>
      */
-    public static final int ITEMS_PER_TICK = 64;
+    public static final int ITEMS_PER_TICK = 64; // 配置默认值，实际读 MiStorageConfig.portsItemsPerTick()
 
-    private final PortRateLimit limit = PortRateLimit.perTick(ITEMS_PER_TICK);
-    private final TokenBucket bucket = new TokenBucket(limit);
+    private PortRateLimit limit = PortRateLimit.perTick(MiStorageConfig.portsItemsPerTick());
+    private TokenBucket bucket = new TokenBucket(limit);
     /** 整托节流：每 tick 最多 1 托上架。 */
-    private final PortRateLimit palletLimit = PortRateLimit.perTick(1);
-    private final TokenBucket palletBucket = new TokenBucket(palletLimit);
+    private PortRateLimit palletLimit = PortRateLimit.perTick(MiStorageConfig.portsPalletsPerTick());
+    private TokenBucket palletBucket = new TokenBucket(palletLimit);
 
     @Nullable
     private InventoryHandle handle;
@@ -111,6 +112,26 @@ public class AccessPortBlockEntity extends BlockEntity implements ItemEndpoint, 
         }
     }
 
+    /**
+     * 速率可注入：测试要确定性、接线也可能想覆盖配置值。
+     *
+     * @param items   散件吞吐
+     * @param pallets 整托吞吐
+     */
+    public void setRateLimit(PortRateLimit items, PortRateLimit pallets) {
+        this.limit = items;
+        this.bucket = new TokenBucket(items);
+        this.palletLimit = pallets;
+        this.palletBucket = new TokenBucket(pallets);
+    }
+
+    public PortRateLimit itemsRateLimit() {
+        return limit;
+    }
+
+    public PortRateLimit palletsRateLimit() {
+        return palletLimit;
+    }
     // ---------------- PortRateLimit.Limited ----------------
 
     @Override
