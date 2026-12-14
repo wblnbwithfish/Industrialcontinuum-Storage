@@ -27,7 +27,9 @@ public final class AccessPortGameTests {
 
     private static final String TEMPLATE = "empty";
 
-    private AccessPortGameTests() {}
+    // GameTest 用反射实例化测试类，构造器必须是 public（private 会报
+    // "cannot access a member ... with modifiers private"）。
+    public AccessPortGameTests() {}
 
     private static ItemStack iron(int count) {
         return new ItemStack(Items.IRON_INGOT, count);
