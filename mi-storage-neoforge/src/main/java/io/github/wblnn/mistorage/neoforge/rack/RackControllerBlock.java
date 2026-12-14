@@ -34,6 +34,31 @@ public class RackControllerBlock extends BaseEntityBlock {
     }
 
     /**
+     * 右键控制器打开货架 GUI。
+     *
+     * <p>用 {@code openMenu(provider, bufWriter)} 把控制器坐标写进附加数据 ——
+     * 菜单类型是 {@code IMenuTypeExtension} 造的，客户端构造函数要从 buf 里读坐标。</p>
+     */
+    @Override
+    protected net.minecraft.world.InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos,
+                                                                 Player player,
+                                                                 net.minecraft.world.phys.BlockHitResult hit) {
+        if (level.isClientSide) {
+            return net.minecraft.world.InteractionResult.SUCCESS;
+        }
+        if (player instanceof net.minecraft.server.level.ServerPlayer serverPlayer
+                && level.getBlockEntity(pos) instanceof RackControllerBlockEntity host) {
+            serverPlayer.openMenu(
+                    new net.minecraft.world.SimpleMenuProvider(
+                            (id, inv, p) -> new io.github.wblnn.mistorage.neoforge.menu.RackMenu(id, inv, host),
+                            net.minecraft.network.chat.Component.translatable(
+                                    "block.mi_storage.rack_controller")),
+                    buf -> buf.writeBlockPos(pos));
+        }
+        return net.minecraft.world.InteractionResult.CONSUME;
+    }
+
+    /**
      * 玩家破坏：**创造模式不掉内容**，生存模式在这里掉。
      * {@code dropContents} 会打标记，后面的 {@code onRemove} 就不会重复掉。
      */

@@ -3,6 +3,7 @@ package io.github.wblnn.mistorage.neoforge;
 import io.github.wblnn.mistorage.MiStorageIds;
 
 import io.github.wblnn.mistorage.neoforge.menu.CrateMenu;
+import io.github.wblnn.mistorage.neoforge.menu.RackMenu;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.inventory.MenuType;
 import net.neoforged.neoforge.common.extensions.IMenuTypeExtension;
@@ -17,6 +18,11 @@ public final class MiStorageMenus {
     public static final DeferredHolder<MenuType<?>, MenuType<CrateMenu>> CRATE =
             MENUS.<MenuType<CrateMenu>>register("industrial_crate",
                     () -> IMenuTypeExtension.create((id, inv, buf) -> new CrateMenu(id, inv, buf)));
+
+    /** 货架 GUI：插入槽 + 占用分页网格（见 RackMenu 的类注释）。 */
+    public static final DeferredHolder<MenuType<?>, MenuType<RackMenu>> RACK =
+            MENUS.<MenuType<RackMenu>>register("rack",
+                    () -> IMenuTypeExtension.create((id, inv, buf) -> new RackMenu(id, inv, buf)));
 
     private MiStorageMenus() {}
 }
