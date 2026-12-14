@@ -45,6 +45,9 @@ public class AccessPortBlockEntity extends BlockEntity implements ItemEndpoint, 
 
     private final PortRateLimit limit = PortRateLimit.perTick(ITEMS_PER_TICK);
     private final TokenBucket bucket = new TokenBucket(limit);
+    /** 整托节流：每 tick 最多 1 托上架。 */
+    private final PortRateLimit palletLimit = PortRateLimit.perTick(1);
+    private final TokenBucket palletBucket = new TokenBucket(palletLimit);
 
     @Nullable
     private InventoryHandle handle;
@@ -122,21 +125,73 @@ public class AccessPortBlockEntity extends BlockEntity implements ItemEndpoint, 
 
     // ---------------- ItemEndpoint ----------------
 
+    /**
+     * 整托 / 散件分流。
+     *
+     * <ul>
+     *   <li>带 {@code pallet_id} → {@code insertPallet}（占库位 + 关联登记簿 + summary 记内容），
+     *       受 {@code palletLimit}（每 tick 1 托）节流；</li>
+     *   <li>散件 → {@code topUp} 只填**已有同种托盘**的空位（受 {@code bucket} 节流，
+     *       可部分接受）；没有可填的托就整份拒绝 —— 散件不得凭空造出新的一托。</li>
+     * </ul>
+     */
     @Override
     public ItemStack insert(ItemStack stack, boolean simulate) {
         if (handle == null || stack.isEmpty()) {
             // 未绑定：整份拒绝（原样返回）
             return stack;
         }
-        long now = getLevel() == null ? 0L : getLevel().getGameTime();
-        long allowed = bucket.take(stack.getCount(), now);
-        if (allowed <= 0) {
+        java.util.UUID palletId = io.github.wblnn.mistorage.neoforge.pallet.PalletItem.palletId(stack);
+        if (palletId != null) {
+            return insertPalletUnit(palletId, stack, simulate);
+        }
+        return insertLoose(stack, simulate);
+    }
+
+    private ItemStack insertPalletUnit(java.util.UUID palletId, ItemStack stack, boolean simulate) {
+        if (!(getLevel() instanceof ServerLevel serverLevel)) {
             return stack;
         }
-        int moved = (int) Math.min(allowed, stack.getCount());
+        if (!(handle instanceof io.github.wblnn.mistorage.port.RackInventoryHandle rackHandle)) {
+            return stack;
+        }
+        io.github.wblnn.mistorage.data.RackStorage storage = rackHandle.storage();
+        if (!simulate && palletBucket.take(1, serverLevel.getGameTime()) <= 0) {
+            return stack; // 整托节流：palletsPerTick = 1
+        }
+        io.github.wblnn.mistorage.data.PalletRecord record =
+                io.github.wblnn.mistorage.data.PalletRegistry.get(serverLevel).get(palletId);
+        if (record == null) {
+            return stack; // 登记簿里没有这一托
+        }
+        if (!simulate && storage.insertPallet(record) < 0) {
+            return stack; // 架满：整份退回
+        }
+        ItemStack leftover = stack.copy();
+        leftover.shrink(1);
+        return leftover;
+    }
+
+    private ItemStack insertLoose(ItemStack stack, boolean simulate) {
+        if (!(handle instanceof io.github.wblnn.mistorage.port.RackInventoryHandle rackHandle)) {
+            return stack;
+        }
+        io.github.wblnn.mistorage.data.RackStorage storage = rackHandle.storage();
+        long now = getLevel() == null ? 0L : getLevel().getGameTime();
+        long allowed = bucket.take(stack.getCount(), now);
+        if (!simulate && allowed <= 0) {
+            return stack;
+        }
+        int moved = (int) Math.min(Math.max(allowed, simulate ? stack.getCount() : 0), stack.getCount());
+        if (moved <= 0) {
+            return stack;
+        }
         ItemStack attempt = stack.copyWithCount(moved);
-        ItemStack leftoverFromRack = handle.insert(attempt, simulate);
+        ItemStack leftoverFromRack = storage.topUp(attempt, simulate);
         int accepted = moved - leftoverFromRack.getCount();
+        if (accepted <= 0) {
+            return stack; // 没有可填的同种托盘
+        }
         ItemStack leftover = stack.copy();
         leftover.shrink(accepted);
         return leftover;

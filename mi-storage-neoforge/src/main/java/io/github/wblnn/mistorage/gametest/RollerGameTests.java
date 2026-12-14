@@ -49,9 +49,12 @@ public final class RollerGameTests {
     }
 
     private static ItemStack pallet(ServerLevel level, int count) {
-        PalletRegistry registry = PalletRegistry.get(level);
-        UUID id = registry.create(Items.IRON_INGOT, count, null);
+        UUID id = PalletRegistry.get(level).create(Items.IRON_INGOT, count, null);
         return PalletItem.withPallet(MiStorageBlocks.PALLET_ITEM.get(), id);
+    }
+
+    private static UUID palletId(ServerLevel level, ItemStack stack) {
+        return PalletItem.palletId(stack);
     }
 
     // ---------------- 1. roller_carries_unit ----------------
@@ -111,12 +114,19 @@ public final class RollerGameTests {
 
         helper.runAfterDelay(5, () -> {
             helper.assertTrue(port.bound(), "存取口应已绑定邻接货架");
-            helper.assertTrue(roller.insert(pallet(level, 64), false).isEmpty(), "辊筒应接收整单元");
+            ItemStack unit = pallet(level, 64);
+            final UUID palletUuid = palletId(level, unit);
+            helper.assertTrue(roller.insert(unit, false).isEmpty(), "辊筒应接收整单元");
 
             helper.runAfterDelay(TRAVEL_TICKS, () -> {
                 helper.assertTrue(roller.isEmpty(), "辊筒应把单元交出去");
-                helper.assertValueEqual(1L, storage.totalCount(),
-                        "货架应收到那 1 个托盘单元（物品级通道，整托记录上架走 GUI）");
+                // 整托通道：占库位 + 关联登记簿 + summary 记内容
+                helper.assertValueEqual(1, storage.index().occupied(), "应占用 1 个库位（整托上架）");
+                helper.assertTrue(PalletRegistry.get(level).get(palletUuid) != null,
+                        "登记簿应仍含该 UUID");
+                helper.assertValueEqual(64L, storage.summary().count(Items.IRON_INGOT),
+                        "summary 应记该托的内容 64，而不是 1 个托盘物品");
+                helper.assertValueEqual(64L, storage.totalCount(), "总量应为 64");
                 helper.succeed();
             });
         });

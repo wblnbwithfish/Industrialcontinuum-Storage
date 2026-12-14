@@ -4,6 +4,7 @@ import io.github.muxue1230.mi.api.port.PortRateLimit;
 import io.github.wblnn.mistorage.data.PalletRegistry;
 import io.github.wblnn.mistorage.neoforge.MiStorageBlocks;
 import io.github.wblnn.mistorage.neoforge.port.AccessPortBlockEntity;
+import io.github.wblnn.mistorage.neoforge.pallet.PalletItem;
 import io.github.wblnn.mistorage.neoforge.rack.RackControllerBlockEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -71,13 +72,22 @@ public final class AccessPortGameTests {
             helper.assertTrue(port.bound(), "邻接宿主的端口应已绑定");
             helper.assertFalse(lonely.bound(), "四周无宿主的端口不应绑定");
 
-            // 绑定的端口能真的把东西写进货架
+            // 绑定的端口能真的把整托写进货架
             PalletRegistry registry = PalletRegistry.get(level);
-            long before = host.storage().totalCount();
-            ItemStack leftover = port.insert(iron(16), false);
-            helper.assertTrue(leftover.isEmpty(), "绑定后应能整份接收 16 个（未超限速）");
-            helper.assertValueEqual(before + 16, host.storage().totalCount(),
-                    "端口写入应落到邻接货架的 RackStorage 上");
+            java.util.UUID pid = registry.create(Items.IRON_INGOT, 16, null);
+            ItemStack unit = PalletItem.withPallet(MiStorageBlocks.PALLET_ITEM.get(), pid);
+            int occupiedBefore = host.storage().index().occupied();
+            ItemStack leftover = port.insert(unit, false);
+            helper.assertTrue(leftover.isEmpty(), "绑定后应能接收整托单元");
+            helper.assertValueEqual(occupiedBefore + 1, host.storage().index().occupied(),
+                    "整托上架应占用一个库位");
+            helper.assertValueEqual(16L, host.storage().summary().count(Items.IRON_INGOT),
+                    "summary 应记托盘内容 16（不是 1 个托盘物品）");
+
+            // 散件在没有同种托盘时应被拒（散件不得凭空造托）
+            ItemStack looseLeft = port.insert(iron(8), false);
+            helper.assertTrue(looseLeft.isEmpty(), "已有同种托盘时散件应被接受（填托）");
+            helper.assertValueEqual(24L, host.storage().summary().count(Items.IRON_INGOT), "16 + 8 = 24");
 
             // 孤立的端口整份拒绝
             ItemStack rejected = lonely.insert(iron(16), false);

@@ -234,6 +234,43 @@ public final class RackStorage {
         return remaining;
     }
 
+    /**
+     * 只填**已有同种托盘**的空位，不新开托。
+     *
+     * <p>存取口收散件走这条路：散件不该凭空造出新的一托（那会绕过「整托入库」的语义），
+     * 只能补进已经存在的同种托盘。没有可填的托 → 整份退回。</p>
+     *
+     * @return 放不进的余量
+     */
+    public ItemStack topUp(ItemStack stack, boolean simulate) {
+        if (stack.isEmpty()) {
+            return ItemStack.EMPTY;
+        }
+        ItemStack remaining = stack.copy();
+        int capacityPerPallet = 16 * 64;
+        for (int loc = 0; loc < index.size() && !remaining.isEmpty(); loc++) {
+            UUID id = index.get(loc);
+            if (id == null) {
+                continue;
+            }
+            PalletRecord record = store.get(id);
+            if (record == null || record.item() != remaining.getItem()) {
+                continue;
+            }
+            int room = capacityPerPallet - record.count();
+            if (room <= 0) {
+                continue;
+            }
+            int moved = Math.min(room, remaining.getCount());
+            if (!simulate) {
+                summary.add(record.item(), moved, loc);
+                store.update(id, new PalletRecord(record.id(), record.item(), record.count() + moved,
+                        record.label(), record.batch()));
+            }
+            remaining.shrink(moved);
+        }
+        return remaining;
+    }
     // ---------------- 存档 ----------------
 
     public CompoundTag save() {
