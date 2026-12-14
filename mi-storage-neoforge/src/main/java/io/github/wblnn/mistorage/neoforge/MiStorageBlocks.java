@@ -54,6 +54,11 @@ public final class MiStorageBlocks {
     public static final DeferredBlock<RackBayBlock> RACK_BAY =
             BLOCKS.register("rack_bay", MiStorageBlocks::createRackBay);
 
+    /** 分拣器（S1-2）：单方块，按标签/物品 id 分向；PLC 信号留 S2b。 */
+    public static final DeferredBlock<io.github.wblnn.mistorage.neoforge.sorter.SorterBlock> SORTER =
+            BLOCKS.register("sorter", () -> new io.github.wblnn.mistorage.neoforge.sorter.SorterBlock(
+                    BlockBehaviour.Properties.of().strength(2.0f).noOcclusion()));
+
     /** 辊筒输送线（S1-1）：单方块，独立于其他设施，可整块删除。 */
     public static final DeferredBlock<io.github.wblnn.mistorage.neoforge.roller.RollerBlock> ROLLER =
             BLOCKS.register("roller", () -> new io.github.wblnn.mistorage.neoforge.roller.RollerBlock(
@@ -87,6 +92,7 @@ public final class MiStorageBlocks {
         ITEMS.registerSimpleBlockItem(RACK_CONTROLLER);
         ITEMS.registerSimpleBlockItem(RACK_BAY);
         ITEMS.registerSimpleBlockItem(ROLLER);
+        ITEMS.registerSimpleBlockItem(SORTER);
 
     }
 

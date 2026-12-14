@@ -65,5 +65,15 @@ public final class MiStorageBlockEntities {
         ).build(null);
     }
 
+    /** 分拣器：1 个整单元 + progress + 三条输出规则。 */
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<io.github.wblnn.mistorage.neoforge.sorter.SorterBlockEntity>> SORTER =
+            BLOCK_ENTITIES.register("sorter", MiStorageBlockEntities::createSorterType);
+
+    private static BlockEntityType<io.github.wblnn.mistorage.neoforge.sorter.SorterBlockEntity> createSorterType() {
+        return BlockEntityType.Builder.of(
+                (pos, state) -> new io.github.wblnn.mistorage.neoforge.sorter.SorterBlockEntity(pos, state),
+                MiStorageBlocks.SORTER.get()
+        ).build(null);
+    }
     private MiStorageBlockEntities() {}
 }

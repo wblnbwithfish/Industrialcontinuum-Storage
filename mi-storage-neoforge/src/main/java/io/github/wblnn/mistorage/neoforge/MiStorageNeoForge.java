@@ -64,6 +64,8 @@ public final class MiStorageNeoForge {
         event.registerBlockEntity(Capabilities.ItemHandler.BLOCK, MiStorageBlockEntities.ACCESS_PORT.get(),
                 (be, side) -> new io.github.wblnn.mistorage.neoforge.port.PortItemHandler(be));
         // 辊筒：只收/只出整单元（带 pallet_id 的满托/料笼）
+        event.registerBlockEntity(Capabilities.ItemHandler.BLOCK, MiStorageBlockEntities.SORTER.get(),
+                (be, side) -> new io.github.wblnn.mistorage.neoforge.sorter.SorterItemHandler(be));
         event.registerBlockEntity(Capabilities.ItemHandler.BLOCK, MiStorageBlockEntities.ROLLER.get(),
                 (be, side) -> new io.github.wblnn.mistorage.neoforge.roller.RollerItemHandler(be));
     }

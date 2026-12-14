@@ -22,11 +22,19 @@ public final class MiStorageConfig {
     /** 存取口整托吞吐：每 tick 最多上架几托。 */
     public static final ModConfigSpec.IntValue PORTS_PALLETS_PER_TICK;
 
+    /** 分拣器每 tick 前进几格。 */
+    public static final ModConfigSpec.DoubleValue SORTER_BLOCKS_PER_TICK;
+
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
         builder.push("roller");
         ROLLER_BLOCKS_PER_TICK = builder
                 .comment("辊筒每 tick 前进的格数。0.05 = 1 格/秒（慢速档，低于 Core 物品级带最低档）")
+                .defineInRange("blocksPerTick", 0.05D, 0.001D, 1.0D);
+        builder.pop();
+        builder.push("sorter");
+        SORTER_BLOCKS_PER_TICK = builder
+                .comment("分拣器每 tick 前进的格数。0.05 = 1 格/秒，与辊筒同档")
                 .defineInRange("blocksPerTick", 0.05D, 0.001D, 1.0D);
         builder.pop();
         builder.push("ports");
@@ -38,6 +46,14 @@ public final class MiStorageConfig {
                 .defineInRange("palletsPerTick", 1, 1, 64);
         builder.pop();
         SPEC = builder.build();
+    }
+
+    public static double sorterBlocksPerTick() {
+        try {
+            return SORTER_BLOCKS_PER_TICK.get();
+        } catch (IllegalStateException notLoadedYet) {
+            return 0.05D;
+        }
     }
 
     public static double rollerBlocksPerTick() {

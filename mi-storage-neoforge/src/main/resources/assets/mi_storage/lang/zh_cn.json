@@ -13,5 +13,6 @@
     "reason.mi_storage.structure_broken":  "结构已损坏",
     "gui.mi_storage.rack.summary":  "占用 %s  空闲 %s  第 %s/%s 页",
     "gui.mi_storage.rack.frozen":  "结构失效 —— 需用扳手修复",
-    "block.mi_storage.roller":  "辊筒输送线"
+    "block.mi_storage.roller":  "辊筒输送线",
+    "block.mi_storage.sorter":  "分拣器"
 }
