@@ -41,6 +41,7 @@ New-PlaceholderTexture 'pallet.png' '#8B6B4A' '#D9B98C'
 New-PlaceholderTexture 'cage.png' '#5E6B52' '#B7C9A5'
 New-PlaceholderTexture 'rack_controller.png' '#4F5B66' '#B8C6D2'
 New-PlaceholderTexture 'rack_bay.png' '#5A6570' '#C7D3DE'
+New-PlaceholderTexture 'roller.png' '#6B6F74' '#C9CDD2'
 
 # ---------- 模型 ----------
 $blocks = @(
@@ -51,7 +52,8 @@ $blocks = @(
     @{ name = 'pallet'; tex = 'pallet' },
     @{ name = 'cage'; tex = 'cage' },
     @{ name = 'rack_controller'; tex = 'rack_controller' },
-    @{ name = 'rack_bay'; tex = 'rack_bay' }
+    @{ name = 'rack_bay'; tex = 'rack_bay' },
+    @{ name = 'roller'; tex = 'roller' }
 )
 
 foreach ($b in $blocks) {
@@ -95,6 +97,7 @@ $en = [ordered]@{
     'reason.mi_storage.structure_broken'          = 'Structure broken'
     'gui.mi_storage.rack.summary'                 = 'Occupied %s  Free %s  Page %s/%s'
     'gui.mi_storage.rack.frozen'                  = 'Structure invalid - repair with a wrench'
+    'block.mi_storage.roller'                     = 'Roller Conveyor'
 }
 $zh = [ordered]@{
     'block.mi_storage.access_port'               = '存取口'
@@ -111,6 +114,7 @@ $zh = [ordered]@{
     'reason.mi_storage.structure_broken'          = '结构已损坏'
     'gui.mi_storage.rack.summary'                 = '占用 %s  空闲 %s  第 %s/%s 页'
     'gui.mi_storage.rack.frozen'                  = '结构失效 —— 需用扳手修复'
+    'block.mi_storage.roller'                     = '辊筒输送线'
 }
 Write-Json 'lang\en_us.json' $en
 Write-Json 'lang\zh_cn.json' $zh

@@ -19,7 +19,9 @@ import org.slf4j.LoggerFactory;
 public final class MiStorageNeoForge {
     private static final Logger LOGGER = LoggerFactory.getLogger("mi_storage");
 
-    public MiStorageNeoForge(IEventBus modBus) {
+    public MiStorageNeoForge(IEventBus modBus, net.neoforged.fml.ModContainer modContainer) {
+        // 独立 config：辊筒速度等（不复用 Core 的 ports.*）
+        modContainer.registerConfig(net.neoforged.fml.config.ModConfig.Type.SERVER, MiStorageConfig.SPEC);
         modBus.addListener(RegisterCapabilitiesEvent.class, this::onCapabilities);
         MiStorageBlocks.BLOCKS.register(modBus);
         MiStorageBlocks.ITEMS.register(modBus);
@@ -61,5 +63,8 @@ public final class MiStorageNeoForge {
         // 存取口：无缓冲，ItemHandler 直接把 insert/extract 转发到邻接货架（受 TokenBucket 限速）
         event.registerBlockEntity(Capabilities.ItemHandler.BLOCK, MiStorageBlockEntities.ACCESS_PORT.get(),
                 (be, side) -> new io.github.wblnn.mistorage.neoforge.port.PortItemHandler(be));
+        // 辊筒：只收/只出整单元（带 pallet_id 的满托/料笼）
+        event.registerBlockEntity(Capabilities.ItemHandler.BLOCK, MiStorageBlockEntities.ROLLER.get(),
+                (be, side) -> new io.github.wblnn.mistorage.neoforge.roller.RollerItemHandler(be));
     }
 }

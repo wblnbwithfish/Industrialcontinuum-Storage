@@ -54,6 +54,11 @@ public final class MiStorageBlocks {
     public static final DeferredBlock<RackBayBlock> RACK_BAY =
             BLOCKS.register("rack_bay", MiStorageBlocks::createRackBay);
 
+    /** 辊筒输送线（S1-1）：单方块，独立于其他设施，可整块删除。 */
+    public static final DeferredBlock<io.github.wblnn.mistorage.neoforge.roller.RollerBlock> ROLLER =
+            BLOCKS.register("roller", () -> new io.github.wblnn.mistorage.neoforge.roller.RollerBlock(
+                    BlockBehaviour.Properties.of().strength(2.0f).noOcclusion()));
+
     private static RackControllerBlock createRackController() {
         return new RackControllerBlock(BlockBehaviour.Properties.of().strength(4.0f));
     }
@@ -81,6 +86,7 @@ public final class MiStorageBlocks {
         ITEMS.registerSimpleBlockItem(ACCESS_PORT);
         ITEMS.registerSimpleBlockItem(RACK_CONTROLLER);
         ITEMS.registerSimpleBlockItem(RACK_BAY);
+        ITEMS.registerSimpleBlockItem(ROLLER);
 
     }
 

@@ -54,5 +54,16 @@ public final class MiStorageBlockEntities {
         ).build(null);
     }
 
+    /** 辊筒：持 1 个整单元 + progress。 */
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<io.github.wblnn.mistorage.neoforge.roller.RollerBlockEntity>> ROLLER =
+            BLOCK_ENTITIES.register("roller", MiStorageBlockEntities::createRollerType);
+
+    private static BlockEntityType<io.github.wblnn.mistorage.neoforge.roller.RollerBlockEntity> createRollerType() {
+        return BlockEntityType.Builder.of(
+                (pos, state) -> new io.github.wblnn.mistorage.neoforge.roller.RollerBlockEntity(pos, state),
+                MiStorageBlocks.ROLLER.get()
+        ).build(null);
+    }
+
     private MiStorageBlockEntities() {}
 }
