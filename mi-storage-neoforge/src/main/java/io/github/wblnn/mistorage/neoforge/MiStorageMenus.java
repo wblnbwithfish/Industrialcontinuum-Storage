@@ -4,6 +4,7 @@ import io.github.wblnn.mistorage.MiStorageIds;
 
 import io.github.wblnn.mistorage.neoforge.menu.CrateMenu;
 import io.github.wblnn.mistorage.neoforge.menu.RackMenu;
+import io.github.wblnn.mistorage.neoforge.menu.SorterMenu;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.inventory.MenuType;
 import net.neoforged.neoforge.common.extensions.IMenuTypeExtension;
@@ -23,6 +24,11 @@ public final class MiStorageMenus {
     public static final DeferredHolder<MenuType<?>, MenuType<RackMenu>> RACK =
             MENUS.<MenuType<RackMenu>>register("rack",
                     () -> IMenuTypeExtension.create((id, inv, buf) -> new RackMenu(id, inv, buf)));
+
+    /** 分拣器规则界面（S1-2b）。 */
+    public static final DeferredHolder<MenuType<?>, MenuType<SorterMenu>> SORTER =
+            MENUS.<MenuType<SorterMenu>>register("sorter",
+                    () -> IMenuTypeExtension.create((id, inv, buf) -> new SorterMenu(id, inv, buf)));
 
     private MiStorageMenus() {}
 }

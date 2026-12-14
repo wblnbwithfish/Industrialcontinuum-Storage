@@ -15,5 +15,6 @@ public final class MiStorageClient {
     private static void onScreens(RegisterMenuScreensEvent event) {
         event.register(MiStorageMenus.CRATE.get(), CrateScreen::new);
         event.register(MiStorageMenus.RACK.get(), RackScreen::new);
+        event.register(MiStorageMenus.SORTER.get(), SorterScreen::new);
     }
 }

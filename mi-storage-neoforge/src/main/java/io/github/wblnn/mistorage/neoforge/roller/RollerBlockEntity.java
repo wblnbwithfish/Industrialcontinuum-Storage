@@ -135,6 +135,9 @@ public class RollerBlockEntity extends BlockEntity implements ItemEndpoint {
         if (be instanceof AccessPortBlockEntity port) {
             return port.insert(unit.copy(), false).isEmpty();
         }
+        if (be instanceof io.github.wblnn.mistorage.neoforge.sorter.SorterBlockEntity nextSorter) {
+            return nextSorter.insert(unit.copy(), false).isEmpty();
+        }
         return false;
     }
 

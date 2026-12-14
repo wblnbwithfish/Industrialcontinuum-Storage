@@ -23,6 +23,8 @@ public final class MiStorageNeoForge {
         // 独立 config：辊筒速度等（不复用 Core 的 ports.*）
         modContainer.registerConfig(net.neoforged.fml.config.ModConfig.Type.SERVER, MiStorageConfig.SPEC);
         modBus.addListener(RegisterCapabilitiesEvent.class, this::onCapabilities);
+        modBus.addListener(net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent.class,
+                MiStorageNeoForge::onRegisterPayloads);
         MiStorageBlocks.BLOCKS.register(modBus);
         MiStorageBlocks.ITEMS.register(modBus);
         MiStorageBlockEntities.BLOCK_ENTITIES.register(modBus);
@@ -54,6 +56,14 @@ public final class MiStorageNeoForge {
         } catch (Throwable t) {
             LOGGER.error("[mi_storage] 注册失败", t);
         }
+    }
+
+    private static void onRegisterPayloads(net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent event) {
+        net.neoforged.neoforge.network.registration.PayloadRegistrar registrar = event.registrar("1");
+        registrar.playToServer(
+                io.github.wblnn.mistorage.neoforge.net.SetSorterRulePayload.TYPE,
+                io.github.wblnn.mistorage.neoforge.net.SetSorterRulePayload.STREAM_CODEC,
+                io.github.wblnn.mistorage.neoforge.net.SetSorterRulePayload::handleServer);
     }
 
     private void onCapabilities(RegisterCapabilitiesEvent event) {
