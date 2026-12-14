@@ -65,7 +65,7 @@ public final class AccessPortBlock extends BaseEntityBlock implements PortBlock 
 
     @Override
     public BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
-        return new AccessPortBlockEntity(MiStorageBlockEntities.ACCESS_PORT.get(), pos, state);
+        return new AccessPortBlockEntity(pos, state);
     }
 
     /** 端口要 tick：邻接接线在放好后第一个 tick 才扫（那时邻接才完整）。 */
