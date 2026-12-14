@@ -44,6 +44,7 @@ New-PlaceholderTexture 'rack_bay.png' '#5A6570' '#C7D3DE'
 New-PlaceholderTexture 'roller.png' '#6B6F74' '#C9CDD2'
 New-PlaceholderTexture 'sorter.png' '#6F7B5E' '#CBD8B8'
 New-PlaceholderTexture 'weigh_scale.png' '#7A7468' '#D6CFC0'
+New-PlaceholderTexture 'scan_gate.png' '#5E6B7A' '#C2D0DE'
 
 # ---------- 模型 ----------
 $blocks = @(
@@ -57,7 +58,8 @@ $blocks = @(
     @{ name = 'rack_bay'; tex = 'rack_bay' },
     @{ name = 'roller'; tex = 'roller' },
     @{ name = 'sorter'; tex = 'sorter' },
-    @{ name = 'weigh_scale'; tex = 'weigh_scale' }
+    @{ name = 'weigh_scale'; tex = 'weigh_scale' },
+    @{ name = 'scan_gate'; tex = 'scan_gate' }
 )
 
 foreach ($b in $blocks) {
@@ -104,6 +106,7 @@ $en = [ordered]@{
     'block.mi_storage.roller'                     = 'Roller Conveyor'
     'block.mi_storage.sorter'                     = 'Sorter'
     'block.mi_storage.weigh_scale'                = 'Weigh Scale'
+    'block.mi_storage.scan_gate'                  = 'Scan Gate'
 }
 $zh = [ordered]@{
     'block.mi_storage.access_port'               = '存取口'
@@ -123,6 +126,7 @@ $zh = [ordered]@{
     'block.mi_storage.roller'                     = '辊筒输送线'
     'block.mi_storage.sorter'                     = '分拣器'
     'block.mi_storage.weigh_scale'                = '称重台'
+    'block.mi_storage.scan_gate'                  = '扫描门'
 }
 Write-Json 'lang\en_us.json' $en
 Write-Json 'lang\zh_cn.json' $zh

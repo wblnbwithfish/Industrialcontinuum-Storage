@@ -85,5 +85,15 @@ public final class MiStorageBlockEntities {
                 MiStorageBlocks.WEIGH_SCALE.get()
         ).build(null);
     }
+    /** 扫描门：1 整托单元，读标签/物品出数据点 + 命中过滤的红石脉冲。 */
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<io.github.wblnn.mistorage.neoforge.scan.ScanGateBlockEntity>> SCAN_GATE =
+            BLOCK_ENTITIES.register("scan_gate", MiStorageBlockEntities::createScanGateType);
+
+    private static BlockEntityType<io.github.wblnn.mistorage.neoforge.scan.ScanGateBlockEntity> createScanGateType() {
+        return BlockEntityType.Builder.of(
+                (pos, state) -> new io.github.wblnn.mistorage.neoforge.scan.ScanGateBlockEntity(pos, state),
+                MiStorageBlocks.SCAN_GATE.get()
+        ).build(null);
+    }
     private MiStorageBlockEntities() {}
 }

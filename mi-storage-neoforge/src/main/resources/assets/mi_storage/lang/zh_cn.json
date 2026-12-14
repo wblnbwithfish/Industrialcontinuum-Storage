@@ -15,5 +15,6 @@
     "gui.mi_storage.rack.frozen":  "结构失效 —— 需用扳手修复",
     "block.mi_storage.roller":  "辊筒输送线",
     "block.mi_storage.sorter":  "分拣器",
-    "block.mi_storage.weigh_scale":  "称重台"
+    "block.mi_storage.weigh_scale":  "称重台",
+    "block.mi_storage.scan_gate":  "扫描门"
 }
