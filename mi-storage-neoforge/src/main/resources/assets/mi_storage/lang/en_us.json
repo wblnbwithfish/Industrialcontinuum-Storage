@@ -11,10 +11,6 @@
     "block.mi_storage.rack_bay":  "Pallet Rack Bay",
     "item.mi_storage.pallet.filled":  "Pallet (%s)",
     "reason.mi_storage.structure_broken":  "Structure broken",
-    "research.mi_storage.unit_load":  "Unit Load Principles",
-    "research.mi_storage.unit_load.desc":  "Standard-size pallets and cages turn loose goods into countable, stackable handling units.",
-    "research.mi_storage.bulk_handling":  "Bulk Handling",
-    "research.mi_storage.bulk_handling.desc":  "Multi-segment racks and access ports make dense storage usable without block entities per slot.",
-    "research.mi_storage.wms_data":  "Warehouse Data",
-    "research.mi_storage.wms_data.desc":  "Slot registers and summary tables expose stock as data the PLC and sensors can read."
+    "gui.mi_storage.rack.summary":  "Occupied %s  Free %s  Page %s/%s",
+    "gui.mi_storage.rack.frozen":  "Structure invalid - repair with a wrench"
 }

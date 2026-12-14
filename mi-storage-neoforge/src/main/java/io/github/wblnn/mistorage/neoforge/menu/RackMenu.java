@@ -60,9 +60,11 @@ public class RackMenu extends AbstractStorageMenu {
     private final ContainerData data = new ContainerData() {
         @Override
         public int get(int index) {
+            int occupied = storage == null ? 0 : storage.index().occupied();
+            int free = storage == null ? 0 : storage.index().free();
             return switch (index) {
-                case 0 -> storage.index().occupied();
-                case 1 -> storage.index().free();
+                case 0 -> occupied;
+                case 1 -> free;
                 case 2 -> page;
                 case 3 -> pageCount();
                 default -> 0;
@@ -86,7 +88,14 @@ public class RackMenu extends AbstractStorageMenu {
     public RackMenu(int containerId, Inventory playerInventory, RackControllerBlockEntity host) {
         super(MiStorageMenus.RACK.get(), containerId, playerInventory, new HolderContainer());
         this.host = host;
-        this.storage = host.storage();
+        // 客户端没有 PalletRegistry（per-level SavedData 只在服务端），所以 storage 可能为 null。
+        // 客户端只负责渲染：汇总走 ContainerData，网格内容同步留待 GUI 统一 pass。
+        this.storage = host.getLevel() instanceof net.minecraft.server.level.ServerLevel serverLevel
+                ? host.storage()
+                : null;
+        if (this.storage == null && !playerInventory.player.level().isClientSide) {
+            throw new IllegalStateException("货架 GUI 需要服务端世界才能访问 RackStorage");
+        }
 
         // idx 0：插入槽（只作视觉落点，实际逻辑在 clicked() 里）
         this.addSlot(new Slot(((HolderContainer) this.container), 0, INSERT_X, INSERT_Y));
@@ -126,7 +135,34 @@ public class RackMenu extends AbstractStorageMenu {
     }
 
     public int pageCount() {
+        if (storage == null) {
+            return 1;
+        }
         return Math.max(1, (storage.index().occupied() + GRID_SLOTS - 1) / GRID_SLOTS);
+    }
+
+    /** 翻页按钮 id：0 = 上一页，1 = 下一页。 */
+    public static final int BUTTON_PREV = 0;
+    public static final int BUTTON_NEXT = 1;
+
+    /**
+     * 翻页走 {@code handleInventoryButtonClick → clickMenuButton}：
+     * 客户端按钮只发 id，服务端在这里改状态并广播，槽窗内容按 page 动态算。
+     */
+    @Override
+    public boolean clickMenuButton(Player player, int id) {
+        if (frozen) {
+            return false;
+        }
+        if (id == BUTTON_PREV) {
+            setPage(page - 1);
+            return true;
+        }
+        if (id == BUTTON_NEXT) {
+            setPage(page + 1);
+            return true;
+        }
+        return false;
     }
 
     /** 翻页；服务端与客户端都调这个，槽窗内容按 page 动态算所以不需要重建槽位。 */
@@ -148,6 +184,12 @@ public class RackMenu extends AbstractStorageMenu {
         setCarried(stack);
     }
 
+    // 屏幕读汇总用（ContainerData 的只读访问器；客户端侧拿到的就是同步过来的值）
+    public int dataOccupied() { return data.get(0); }
+    public int dataFree() { return data.get(1); }
+    public int dataPage() { return data.get(2); }
+    public int dataPageCount() { return data.get(3); }
+
     public void setFrozen(boolean value) {
         this.frozen = value;
         this.broadcastChanges();
@@ -155,9 +197,12 @@ public class RackMenu extends AbstractStorageMenu {
 
     // ---------------- 占用网格 ----------------
 
-    /** 当前所有占用库位，按库位升序（稳定序）。 */
+    /** 当前所有占用库位，按库位升序（稳定序）。客户端没有库存数据，返回空表。 */
     public List<Integer> occupiedLocs() {
         List<Integer> locs = new ArrayList<>();
+        if (storage == null) {
+            return locs;
+        }
         for (int loc = 0; loc < storage.slots(); loc++) {
             if (storage.index().get(loc) != null) {
                 locs.add(loc);
@@ -174,6 +219,9 @@ public class RackMenu extends AbstractStorageMenu {
     }
 
     private ItemStack palletStackAt(int slotInPage) {
+        if (storage == null) {
+            return ItemStack.EMPTY;
+        }
         int loc = locAt(slotInPage);
         if (loc < 0) {
             return ItemStack.EMPTY;
@@ -210,6 +258,9 @@ public class RackMenu extends AbstractStorageMenu {
 
     /** 插入槽：手持满托物品 → 顺库位序插入，成功消耗 1 个，失败原样留在手上。 */
     private void tryInsert(Player player) {
+        if (storage == null) {
+            return;
+        }
         ItemStack carried = getCarried();
         if (carried.isEmpty()) {
             return;
@@ -235,6 +286,9 @@ public class RackMenu extends AbstractStorageMenu {
 
     /** 网格：取出该库位的整托，满托物品给玩家；背包放不下就拒绝（不取出）。 */
     private void tryExtract(Player player, int slotInPage) {
+        if (storage == null) {
+            return;
+        }
         int loc = locAt(slotInPage);
         if (loc < 0) {
             return;
@@ -334,9 +388,13 @@ public class RackMenu extends AbstractStorageMenu {
     /**
      * 基类要求构造器传一个 Container。插入槽只有一个位置，内容永远为空
      * （真正的放入逻辑在 {@code clicked()} 里直接读玩家手上的物品）。
+     *
+     * <p>容量故意报 {@link #GRID_SLOTS}：{@code AbstractStorageScreen.init()} 用
+     * {@code (menu.storageSlots()+8)/9} 算面板高度，报 1 会让面板只有一行高，
+     * 6 行网格会被切掉。报 54 正好把底板撑到能装下 6 行网格 + 玩家背包。</p>
      */
     private static final class HolderContainer implements net.minecraft.world.Container {
-        @Override public int getContainerSize() { return 1; }
+        @Override public int getContainerSize() { return GRID_SLOTS; }
         @Override public boolean isEmpty() { return true; }
         @Override public ItemStack getItem(int slot) { return ItemStack.EMPTY; }
         @Override public ItemStack removeItem(int slot, int amount) { return ItemStack.EMPTY; }

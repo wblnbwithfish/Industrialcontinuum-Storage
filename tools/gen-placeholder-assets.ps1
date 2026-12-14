@@ -93,6 +93,8 @@ $en = [ordered]@{
     'block.mi_storage.rack_bay'                   = 'Pallet Rack Bay'
     'item.mi_storage.pallet.filled'               = 'Pallet (%s)'
     'reason.mi_storage.structure_broken'          = 'Structure broken'
+    'gui.mi_storage.rack.summary'                 = 'Occupied %s  Free %s  Page %s/%s'
+    'gui.mi_storage.rack.frozen'                  = 'Structure invalid - repair with a wrench'
 }
 $zh = [ordered]@{
     'block.mi_storage.access_port'               = '存取口'
@@ -107,6 +109,8 @@ $zh = [ordered]@{
     'block.mi_storage.rack_bay'                   = '托盘货架段'
     'item.mi_storage.pallet.filled'               = '托盘（%s）'
     'reason.mi_storage.structure_broken'          = '结构已损坏'
+    'gui.mi_storage.rack.summary'                 = '占用 %s  空闲 %s  第 %s/%s 页'
+    'gui.mi_storage.rack.frozen'                  = '结构失效 —— 需用扳手修复'
 }
 Write-Json 'lang\en_us.json' $en
 Write-Json 'lang\zh_cn.json' $zh

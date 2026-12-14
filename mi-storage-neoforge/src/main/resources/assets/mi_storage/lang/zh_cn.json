@@ -11,10 +11,6 @@
     "block.mi_storage.rack_bay":  "托盘货架段",
     "item.mi_storage.pallet.filled":  "托盘（%s）",
     "reason.mi_storage.structure_broken":  "结构已损坏",
-    "research.mi_storage.unit_load":  "单元化装载",
-    "research.mi_storage.unit_load.desc":  "标准托盘与物料笼把散货变成可计数、可堆叠的搬运单元。",
-    "research.mi_storage.bulk_handling":  "大宗搬运",
-    "research.mi_storage.bulk_handling.desc":  "多段货架与存取口让高密度仓储可用，而不必为每个库位建方块实体。",
-    "research.mi_storage.wms_data":  "仓储数据",
-    "research.mi_storage.wms_data.desc":  "库位索引与汇总表把库存暴露成 PLC 与传感器可读的数据。"
+    "gui.mi_storage.rack.summary":  "占用 %s  空闲 %s  第 %s/%s 页",
+    "gui.mi_storage.rack.frozen":  "结构失效 —— 需用扳手修复"
 }
