@@ -93,7 +93,7 @@ public final class S1ThreeGameTests {
                 "解码后的规则应写入分拣器");
         helper.assertTrue(sorter.insert(labelledPallet(level, "ZONE-COLD", 8), false).isEmpty(), "收整托");
         RollerBlockEntity finalLeft = left;
-        helper.runAfterDelay(30, () -> {
+        GametestWait.waitUntil(helper, () -> !finalLeft.isEmpty(), 200, () -> {
             helper.assertFalse(finalLeft.isEmpty(), "按解码后的规则应路由到左面");
             helper.succeed();
         });
