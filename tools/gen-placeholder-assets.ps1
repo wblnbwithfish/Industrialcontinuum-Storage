@@ -107,6 +107,8 @@ $en = [ordered]@{
     'block.mi_storage.sorter'                     = 'Sorter'
     'block.mi_storage.weigh_scale'                = 'Weigh Scale'
     'block.mi_storage.scan_gate'                  = 'Scan Gate'
+    'entity.mi_storage.forklift'                  = 'Pallet Forklift'
+    'item.mi_storage.forklift_spawn_egg'          = 'Pallet Forklift Spawn Egg'
 }
 $zh = [ordered]@{
     'block.mi_storage.access_port'               = '存取口'
@@ -127,6 +129,8 @@ $zh = [ordered]@{
     'block.mi_storage.sorter'                     = '分拣器'
     'block.mi_storage.weigh_scale'                = '称重台'
     'block.mi_storage.scan_gate'                  = '扫描门'
+    'entity.mi_storage.forklift'                  = '托盘叉车'
+    'item.mi_storage.forklift_spawn_egg'          = '托盘叉车刷怪蛋'
 }
 Write-Json 'lang\en_us.json' $en
 Write-Json 'lang\zh_cn.json' $zh

@@ -105,6 +105,8 @@ public final class MiStorageBlocks {
         ITEMS.registerSimpleBlockItem(SORTER);
         ITEMS.registerSimpleBlockItem(WEIGH_SCALE);
         ITEMS.registerSimpleBlockItem(SCAN_GATE);
+        ITEMS.register("forklift_spawn_egg", () -> new io.github.wblnn.mistorage.neoforge.forklift.ForkliftSpawnItem(
+                new net.minecraft.world.item.Item.Properties()));
 
     }
 

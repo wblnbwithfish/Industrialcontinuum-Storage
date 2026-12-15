@@ -10,6 +10,13 @@ public final class MiStorageClient {
 
     public static void register(IEventBus modBus) {
         modBus.addListener(RegisterMenuScreensEvent.class, MiStorageClient::onScreens);
+        modBus.addListener(net.neoforged.neoforge.client.event.EntityRenderersEvent.RegisterRenderers.class,
+                MiStorageClient::onRenderers);
+    }
+
+    private static void onRenderers(net.neoforged.neoforge.client.event.EntityRenderersEvent.RegisterRenderers event) {
+        event.registerEntityRenderer(io.github.wblnn.mistorage.neoforge.MiStorageEntities.FORKLIFT.get(),
+                io.github.wblnn.mistorage.neoforge.client.ForkliftRenderer::new);
     }
 
     private static void onScreens(RegisterMenuScreensEvent event) {
