@@ -221,10 +221,6 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
         if (this.level().isClientSide) {
             return;
         }
-        if (this.isRemoved()) {
-            dropUnit();
-            return;
-        }
         // 被驾驶时沿乘客朝向前进
         if (getFirstPassenger() instanceof LivingEntity rider) {
             Vec3 forward = Vec3.directionFromRotation(0.0F, rider.getYRot()).scale(RIDE_SPEED);
@@ -235,6 +231,22 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
         }
     }
 
+    /**
+     * 被移除时掉出所载整托（守恒）。
+     *
+     * <p>不能只在 {@code tick()} 里判 {@code isRemoved()} —— 被移除的实体不再 tick，
+     * 那个分支是死代码。真正的收尾点是这里。</p>
+     */
+    @Override
+    public void remove(net.minecraft.world.entity.Entity.RemovalReason reason) {
+        dropUnit();
+        super.remove(reason);
+    }
+
+    /** 诊断用：把 canAddPassenger 暴露给测试（原方法是 protected）。 */
+    public boolean debugCanAddPassenger(net.minecraft.world.entity.Entity passenger) {
+        return this.canAddPassenger(passenger);
+    }
     // ---------------- 存读档 ----------------
 
     @Override

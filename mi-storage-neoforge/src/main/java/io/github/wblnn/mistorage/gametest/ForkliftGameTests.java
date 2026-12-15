@@ -135,4 +135,60 @@ public final class ForkliftGameTests {
         helper.succeed();
     }
 
+    // ---------------- 4. 破坏/移除掉出所载整托 ----------------
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 200)
+    public void forklift_destroy_drops_unit(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ForkliftEntity forklift = spawnForklift(helper);
+        PalletRegistry registry = PalletRegistry.get(level);
+
+        java.util.UUID pid = registry.create(Items.IRON_INGOT, 48, null);
+        ItemStack unit = PalletItem.withPallet(MiStorageBlocks.PALLET_ITEM.get(), pid);
+        helper.assertTrue(forklift.insert(unit, false).isEmpty(), "叉车应装载 1 个整托");
+
+        net.minecraft.world.phys.AABB box = new net.minecraft.world.phys.AABB(
+                helper.absolutePos(new BlockPos(2, 2, 2))).inflate(8.0D);
+        int before = level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, box).size();
+
+        // 破坏/移除叉车
+        forklift.discard();
+
+        int after = level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, box).size();
+        helper.assertValueEqual(before + 1, after, "叉车被移除应恰好掉出 1 个物品实体");
+        helper.assertTrue(forklift.isEmpty(), "移除后叉车槽应已清空");
+
+        boolean found = false;
+        for (var item : level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, box)) {
+            java.util.UUID dropped = PalletItem.palletId(item.getItem());
+            if (pid.equals(dropped)) {
+                found = true;
+            }
+        }
+        helper.assertTrue(found, "掉出的物品应是带原 pallet_id 的那个整托");
+        helper.assertTrue(registry.get(pid) != null, "登记簿记录应保留（内容靠 UUID 回查）");
+        helper.succeed();
+    }
+
+    // ---------------- 5. 骑乘诊断（不阻塞：只打印前置条件） ----------------
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 100)
+    public void forklift_ride_diag(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ForkliftEntity forklift = spawnForklift(helper);
+        Player player = FakePlayerFactory.getMinecraft(level);
+
+        System.out.println("[RIDE-DIAG] forklift.isRemoved=" + forklift.isRemoved()
+                + " player.isRemoved=" + player.isRemoved()
+                + " forklift.passengers=" + forklift.getPassengers().size()
+                + " player.isPassenger=" + player.isPassenger()
+                + " player.vehicle=" + player.getVehicle()
+                + " player.isSpectator=" + player.isSpectator()
+                + " canAddPassenger=" + forklift.debugCanAddPassenger(player));
+        boolean ok = player.startRiding(forklift, true);
+        System.out.println("[RIDE-DIAG] startRiding(force=true)=" + ok
+                + " vehicleNow=" + player.getVehicle()
+                + " passengersNow=" + forklift.getPassengers().size());
+        helper.succeed();
+    }
 }
