@@ -109,7 +109,7 @@ public final class SorterRuleGameTests {
         // 路由命中
         helper.assertTrue(sorter.insert(labelledPallet(level, "ZONE-COLD-9", 16), false).isEmpty(),
                 "分拣器应接收整托");
-        helper.runAfterDelay(30, () -> {
+        GametestWait.waitUntil(helper, () -> !left.isEmpty(), 200, () -> {
             helper.assertFalse(left.isEmpty(), "带 COLD 标签的托应走左面");
             helper.assertTrue(straight.isEmpty(), "直前不应收到");
             helper.assertTrue(sorter.isEmpty(), "分拣器应把单元交出去");

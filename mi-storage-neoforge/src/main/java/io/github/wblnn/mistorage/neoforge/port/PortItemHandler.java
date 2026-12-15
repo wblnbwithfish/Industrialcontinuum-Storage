@@ -39,7 +39,7 @@ public final class PortItemHandler implements IItemHandler {
 
     @Override
     public int getSlotLimit(int slot) {
-        return AccessPortBlockEntity.ITEMS_PER_TICK;
+        return io.github.wblnn.mistorage.neoforge.MiStorageConfig.portsItemsPerTick();
     }
 
     @Override

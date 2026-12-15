@@ -91,6 +91,8 @@ public final class RackMenuGameTests {
         PalletRegistry registry = PalletRegistry.get(level);
         Player player = FakePlayerFactory.getMinecraft(level);
 
+        // FakePlayer 是共享实例：先清空背包，避免上个用例残留的托盘干扰断言
+        player.getInventory().clearContent();
         UUID id = registry.create(Items.COPPER_INGOT, 32, null);
         PalletRecord record = registry.get(id);
         int placed = storage.insertPallet(record);

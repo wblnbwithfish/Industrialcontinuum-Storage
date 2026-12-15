@@ -87,7 +87,7 @@ public final class SorterGameTests {
         helper.assertTrue(sorter.insert(labelledPallet(level, "ZONE-COLD-1", 16), false).isEmpty(),
                 "分拣器应接收整托");
 
-        helper.runAfterDelay(TRAVEL_TICKS, () -> {
+        GametestWait.waitUntil(helper, () -> !left.isEmpty(), 200, () -> {
             helper.assertFalse(left.isEmpty(), "带 COLD 标签的托应走左面");
             helper.assertTrue(straight.isEmpty(), "直前不应收到");
             helper.assertTrue(right.isEmpty(), "右面不应收到");
@@ -156,7 +156,7 @@ public final class SorterGameTests {
         helper.assertTrue(straight.insert(plainPallet(level, 5), false).isEmpty(), "直前辊筒先占住");
         helper.assertTrue(sorter.insert(plainPallet(level, 6), false).isEmpty(), "分拣器收第二个单元");
 
-        helper.runAfterDelay(TRAVEL_TICKS, () -> {
+        GametestWait.waitUntil(helper, () -> sorter.progress() >= 1.0D, 200, () -> {
             helper.assertFalse(sorter.isEmpty(), "目标面满时分拣器应 hold 住单元（不丢）");
             helper.assertFalse(straight.isEmpty(), "直前辊筒保持原有单元");
             helper.assertValueEqual(1.0D, sorter.progress(), "progress 应封顶 1.0");

@@ -114,7 +114,7 @@ public final class AccessPortGameTests {
             helper.assertValueEqual(0, port.count(stack -> true), "未绑定：count 应为 0");
 
             // 限速配置在未绑定时不应被消耗 —— 绑定与否是唯一门槛
-            helper.assertValueEqual(64L, PortRateLimit.perTick(AccessPortBlockEntity.ITEMS_PER_TICK).perTick(),
+            helper.assertValueEqual(64L, PortRateLimit.perTick(io.github.wblnn.mistorage.neoforge.MiStorageConfig.portsItemsPerTick()).perTick(),
                     "端口限速应为 ports.itemsPerTick 默认值 64");
             helper.succeed();
         });

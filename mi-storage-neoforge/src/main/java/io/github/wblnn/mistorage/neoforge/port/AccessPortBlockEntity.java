@@ -42,7 +42,6 @@ public class AccessPortBlockEntity extends BlockEntity implements ItemEndpoint, 
      * <p>Core 的服务端配置键是 {@code ports.itemsPerTick}（默认 64），但 mi-api 0.5.0
      * 没有公开读取该配置的入口 —— 所以这里锁默认值，等 API 补配置访问器再接。</p>
      */
-    public static final int ITEMS_PER_TICK = 64; // 配置默认值，实际读 MiStorageConfig.portsItemsPerTick()
 
     private PortRateLimit limit = PortRateLimit.perTick(MiStorageConfig.portsItemsPerTick());
     private TokenBucket bucket = new TokenBucket(limit);
