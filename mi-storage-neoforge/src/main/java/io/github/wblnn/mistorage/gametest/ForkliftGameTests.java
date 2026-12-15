@@ -191,4 +191,28 @@ public final class ForkliftGameTests {
                 + " passengersNow=" + forklift.getPassengers().size());
         helper.succeed();
     }
+
+    // ---------------- 6. 区块卸载路径不掉托（防复制） ----------------
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 200)
+    public void forklift_unload_no_drop(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ForkliftEntity forklift = spawnForklift(helper);
+        PalletRegistry registry = PalletRegistry.get(level);
+
+        java.util.UUID pid = registry.create(Items.IRON_INGOT, 24, null);
+        ItemStack unit = PalletItem.withPallet(MiStorageBlocks.PALLET_ITEM.get(), pid);
+        helper.assertTrue(forklift.insert(unit, false).isEmpty(), "叉车应装载 1 个整托");
+
+        net.minecraft.world.phys.AABB box = new net.minecraft.world.phys.AABB(
+                helper.absolutePos(new BlockPos(2, 2, 2))).inflate(8.0D);
+        int before = level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, box).size();
+
+        // 区块卸载/存盘路径：不该掉托（掉了就是复制 —— 实体还会被存回磁盘）
+        forklift.remove(net.minecraft.world.entity.Entity.RemovalReason.UNLOADED_TO_CHUNK);
+
+        int after = level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, box).size();
+        helper.assertValueEqual(before, after, "UNLOADED_TO_CHUNK 路径不应掉出任何物品实体");
+        helper.succeed();
+    }
 }

@@ -239,7 +239,14 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
      */
     @Override
     public void remove(net.minecraft.world.entity.Entity.RemovalReason reason) {
-        dropUnit();
+        System.out.println("[FORKLIFT-REMOVE] reason=" + reason
+                + " shouldDestroy=" + reason.shouldDestroy()
+                + " carrying=" + (unit != null));
+        // 只在「真被销毁」时掉托。UNLOADED_TO_CHUNK / 存盘路径不该掉 ——
+        // 那里掉出来就是复制（实体还会被存回磁盘，物品又多一份）。
+        if (reason.shouldDestroy()) {
+            dropUnit();
+        }
         super.remove(reason);
     }
 
