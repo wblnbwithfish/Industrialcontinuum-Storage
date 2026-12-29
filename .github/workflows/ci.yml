@@ -1,16 +1,20 @@
 name: CI
 
-# 照母项目（Nexa-MC/ModernIndustry）的 .github/workflows/ci.yml 改：
-# 单模块 unit-test / build / gametest 拆成独立 job，gametest 单独一条，超时给够。
-#
-# 与母项目的差异：
-#   1. 本仓库是 sha1 对象格式，actions/checkout 正常可用（母项目是 sha256，要手动浅取）；
-#   2. 运行期硬前置 Core fat jar 不入库（libs/ 在 .gitignore 里），CI 必须自己拉一份；
-#   3. 不做 balance-check：本仓库还没有 tools/balance_check.py 这类脚本。
+# 全项目持续集成（文档除外）：
+#   1. static-checks : balance/配置/生成JSON一致性 + 架构边界 + 资源/模型/贴图/语言/战利品/标签完整性 + Python 语法
+#   2. unit-test     : :mi-storage:test（纯逻辑全量单测 + 覆写检查：所有 *Test 类与 @Test 均执行且 0 跳过）
+#   3. build         : :mi-storage-neoforge:build（含客户端类编译）+ 发布 JAR 完整性与洁净度校验
+#   4. gametest      : 拉取 Industrial Continuum Core 发布 jar 跑完整 GameTest + 日志全量覆盖校验
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
   pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
   workflow_dispatch:
 
 concurrency:
@@ -22,8 +26,21 @@ permissions:
 
 env:
   GRADLE_OPTS: -Dorg.gradle.daemon=false
+  DEFAULT_CORE_JAR_URL: https://github.com/MuXue1230-owo/IndustrialContinuum/releases/download/v0.8.1/industrial-continuum-neoforge-0.8.1.jar
 
 jobs:
+  static-checks:
+    name: static & asset checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Balance, architecture & asset integrity checks
+        run: python3 tools/ci_check.py --static
+
   unit-test:
     name: test (mi-storage)
     runs-on: ubuntu-latest
@@ -34,11 +51,16 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - uses: gradle/actions/setup-gradle@v5
       - run: chmod +x gradlew
-      # 不要跑全量 gradlew test：Gradle 9.2.1 在多模块收尾时会卡住（母项目同样规避）。
+      # 不要跑全量 gradlew test：Gradle 9.2.1 在多模块收尾时会卡住。
       - name: Unit tests
         run: ./gradlew :mi-storage:test --no-daemon --console=plain
+      - name: Verify unit test coverage & zero skips
+        run: python3 tools/ci_check.py --unit-reports mi-storage/build/test-results/test
       - name: Test reports
         if: failure()
         uses: actions/upload-artifact@v5
@@ -47,6 +69,7 @@ jobs:
           path: mi-storage/build/reports/tests
 
   build:
+    name: build & verify jar
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -55,16 +78,22 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - uses: gradle/actions/setup-gradle@v5
       - run: chmod +x gradlew
-      - name: Build mod jar
+      - name: Build mod jar (all main + client + gametest classes)
         run: ./gradlew :mi-storage-neoforge:build --no-daemon --console=plain
+      - name: Verify release JAR contents & metadata
+        run: python3 tools/ci_check.py --jar mi-storage-neoforge/build/libs
       - uses: actions/upload-artifact@v5
         with:
           name: mi-storage-jar
           path: mi-storage-neoforge/build/libs/*.jar
 
   gametest:
+    name: gametest (with Core)
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -73,27 +102,49 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - uses: gradle/actions/setup-gradle@v5
       - run: chmod +x gradlew
-      # Core fat jar 是运行期硬前置（syncMiJar 把它同步到 run/mods），而 libs/ 不入库。
-      # 默认取母项目的 release 构件（公开、无需 token）；要跟最新 main 就设仓库变量
-      # MI_CORE_JAR_URL 指向自己的镜像/内网地址。
+      # Core fat jar 是运行期硬前置（syncMiJar 同步到 run/mods），而 libs/ 不入库。
+      # 默认取 Industrial Continuum 官方 release 构件；如需切版本/镜像可设仓库变量 MI_CORE_JAR_URL。
       - name: Fetch Core fat jar
         env:
           CORE_JAR_URL: ${{ vars.MI_CORE_JAR_URL }}
         run: |
           set -euo pipefail
+          rm -rf libs
           mkdir -p libs
-          URL="${CORE_JAR_URL:-https://github.com/Nexa-MC/ModernIndustry/releases/download/v0.1.0/modern-industry-neoforge-0.1.0.jar}"
-          echo "Core jar: $URL"
-          curl -fsSL --retry 3 --retry-delay 5 -o libs/modern-industry-neoforge-0.1.0.jar "$URL"
-          ls -l libs
-      # 注意：CI 上不能加 --offline（缓存是空的，那是本机无网时的临时手段）。
+          URL="${CORE_JAR_URL:-$DEFAULT_CORE_JAR_URL}"
+          JAR_NAME="$(basename "$URL")"
+          echo "Core jar: $URL -> libs/$JAR_NAME"
+          curl -fsSL --retry 3 --retry-delay 5 -o "libs/$JAR_NAME" "$URL"
+          ls -lh libs
+      # 注意：CI 上不能加 --offline。
+      # 原版 GameTest 调度偶发 chunksLoaded=false 批次卡死（不吃内部超时），
+      # 用 15m 硬超时保护，仅在超时（exit 124）时重试一次；真实测试失败立即报错。
       - name: GameTest server
         run: |
           set -o pipefail
-          ./gradlew syncMiJar :mi-storage-neoforge:runGameTestServer --no-daemon --console=plain 2>&1 | tee gametest.log
-          grep -E "All [0-9]+ required tests passed" gametest.log
+          run_once() {
+            timeout --kill-after=30s 15m \
+              ./gradlew syncMiJar :mi-storage-neoforge:runGameTestServer --no-daemon --console=plain \
+              2>&1 | tee gametest.log
+          }
+          if run_once; then
+            rc=0
+          else
+            rc=$?
+            if [ "$rc" -eq 124 ]; then
+              echo "::warning::GameTest server timed out (likely vanilla chunksLoaded stall); retrying once..."
+              run_once
+              rc=$?
+            fi
+          fi
+          exit "$rc"
+      - name: Verify GameTest full coverage & clean log
+        run: python3 tools/ci_check.py --gametest-log gametest.log
       - name: GameTest log
         if: failure()
         uses: actions/upload-artifact@v5

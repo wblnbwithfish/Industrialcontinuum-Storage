@@ -37,8 +37,13 @@ tasks.named('jar', Jar) {
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 }
 
-// 运行期硬前置 Core：把 libs/ 下的 Core fat jar 同步到 run/mods
+// 运行期硬前置 Core：把 libs/ 下的 Core fat jar 同步到 run/mods（先清旧 Core jar 防双 jar）
 tasks.register('syncMiJar', Copy) {
+    doFirst {
+        delete fileTree(layout.projectDirectory.dir('run/mods')) {
+            include 'industrial-continuum-neoforge-*.jar', 'modern-industry-neoforge-*.jar'
+        }
+    }
     from file("${rootProject.projectDir}/${miCoreJarDir}")
     include 'industrial-continuum-neoforge-*.jar', 'modern-industry-neoforge-*.jar'
     into layout.projectDirectory.dir('run/mods')
