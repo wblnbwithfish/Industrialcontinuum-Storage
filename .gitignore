@@ -22,3 +22,5 @@ runs/
 tmp_javap/
 *.log
 tmp_devlaunch/
+__pycache__/
+*.pyc

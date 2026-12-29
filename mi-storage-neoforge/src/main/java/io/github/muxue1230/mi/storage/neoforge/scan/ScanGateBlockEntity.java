@@ -1,0 +1,266 @@
+package io.github.muxue1230.mi.storage.neoforge.scan;
+
+import io.github.muxue1230.mi.api.control.ControlPoint;
+import io.github.muxue1230.mi.api.machine.DataPointProvider;
+import io.github.muxue1230.mi.api.machine.DataPointSink;
+import io.github.muxue1230.mi.api.port.ItemEndpoint;
+import io.github.muxue1230.mi.storage.data.PalletRecord;
+import io.github.muxue1230.mi.storage.data.PalletRegistry;
+import io.github.muxue1230.mi.storage.neoforge.MiStorageBlockEntities;
+import io.github.muxue1230.mi.storage.neoforge.drop.QueuedDrops;
+import io.github.muxue1230.mi.storage.neoforge.pallet.PalletItem;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.UUID;
+import java.util.function.Predicate;
+
+/**
+ * 扫描门方块实体（S1-3b）：单元可停留其上，读标签/物品出数据点，命中过滤发红石脉冲。
+ *
+ * <p>过滤规则与分拣器同格式：{@code label:<子串>} / {@code item:<namespace:id>} / 空 = 不过滤。</p>
+ *
+ * <p><b>红石脉冲是边沿触发的</b>：只有**新到达**的单元命中过滤时才拉高，持续
+ * {@link #PULSE_TICKS} tick 后回落。这样单元停在门上不会一直亮（否则就不会是「脉冲」）。</p>
+ *
+ * <p>数据点：{@code label}（托盘标签）、{@code item}（物品 id 字符串）。空台都为空串。</p>
+ */
+public class ScanGateBlockEntity extends BlockEntity implements ItemEndpoint, DataPointProvider, ControlPoint {
+    public static final int PULSE_TICKS = 4;
+
+    private static final String TAG_UNIT = "unit";
+    private static final String TAG_FILTER = "filter";
+    private static final String TAG_PULSE = "pulse";
+    private static final String TAG_LABEL = "label";
+
+    @Nullable
+    private ItemStack unit;
+    private String filter = "";
+    private int pulseTicks;
+    private String label = "";
+    /** 内容是否已处理，避免 playerWillDestroy 与 onRemove 双掉（或创造模式误掉）。 */
+    private boolean contentsDropped;
+
+    public ScanGateBlockEntity(BlockPos pos, BlockState state) {
+        super(MiStorageBlockEntities.SCAN_GATE.get(), pos, state);
+    }
+
+    @Nullable
+    public ItemStack unit() {
+        return unit == null ? null : unit.copy();
+    }
+
+    public boolean isEmpty() {
+        return unit == null;
+    }
+
+    public String filter() {
+        return filter;
+    }
+
+    /** 规则格式与分拣器一致；空串表示不过滤。 */
+    public void setFilter(String value) {
+        this.filter = value == null ? "" : value;
+        setChanged();
+        syncToClient();
+    }
+
+    /** 过滤规则变化后通知客户端（更新包带完整存档标签，GUI 打开时能显示当前规则）。 */
+    private void syncToClient() {
+        if (level != null && !level.isClientSide) {
+            level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 3);
+        }
+    }
+
+    // ---------------- 读数 ----------------
+
+    @Nullable
+    public PalletRecord record() {
+        if (unit == null || !(getLevel() instanceof ServerLevel level)) {
+            return null;
+        }
+        UUID id = PalletItem.palletId(unit);
+        return id == null ? null : PalletRegistry.get(level).get(id);
+    }
+
+    /** 规则匹配（label 子串 / item id）。空规则视为不过滤 → 视为不命中（脉冲只在有规则时发）。 */
+    public boolean matchesFilter(@Nullable PalletRecord record) {
+        if (filter.isEmpty() || record == null) {
+            return false;
+        }
+        if (filter.startsWith("label:")) {
+            return record.label() != null && record.label().contains(filter.substring("label:".length()));
+        }
+        if (filter.startsWith("item:")) {
+            return BuiltInRegistries.ITEM.getKey(record.item()).toString()
+                    .equals(filter.substring("item:".length()));
+        }
+        return false;
+    }
+
+    /** 红石输出：脉冲期间 15，否则 0。 */
+    public int redstoneStrength() {
+        return pulseTicks > 0 ? 15 : 0;
+    }
+
+    public int pulseTicks() {
+        return pulseTicks;
+    }
+
+    // ---------------- DataPointProvider ----------------
+
+    /** PLC/基础控制器读键：LOADED / OCCUPIED（0/1）、PULSE（剩余脉冲 tick）、REDSTONE（0/15）、MATCHED（0/1）。 */
+    @Override
+    public double readControl(String key) {
+        String name = key == null ? "" : key.toUpperCase(java.util.Locale.ROOT);
+        return switch (name) {
+            case "LOADED", "OCCUPIED" -> isEmpty() ? 0.0 : 1.0;
+            case "PULSE" -> pulseTicks;
+            case "REDSTONE" -> redstoneStrength();
+            case "MATCHED" -> matchesFilter(record()) ? 1.0 : 0.0;
+            default -> 0.0;
+        };
+    }
+
+    @Override
+    public void writeDataPoints(DataPointSink sink) {
+        PalletRecord record = record();
+        sink.put("label", record == null || record.label() == null ? "" : record.label());
+        sink.put("item", record == null ? ""
+                : BuiltInRegistries.ITEM.getKey(record.item()).toString());
+        sink.put("loaded", !isEmpty());
+        sink.put("matched", matchesFilter(record()));
+        sink.put("pulse", pulseTicks);
+        sink.put("redstone", redstoneStrength());
+    }
+
+    // ---------------- ItemEndpoint ----------------
+
+    @Override
+    public ItemStack insert(ItemStack stack, boolean simulate) {
+        if (stack.isEmpty() || PalletItem.palletId(stack) == null) {
+            return stack;
+        }
+        if (unit != null) {
+            return stack;
+        }
+        if (!simulate) {
+            unit = stack.copyWithCount(1);
+            // 边沿触发：新到达且命中才拉高脉冲
+            if (matchesFilter(record())) {
+                pulseTicks = PULSE_TICKS;
+            }
+            setChanged();
+        }
+        ItemStack leftover = stack.copy();
+        leftover.shrink(1);
+        return leftover;
+    }
+
+    @Override
+    public ItemStack extract(Predicate<ItemStack> filter, int maxCount, boolean simulate) {
+        if (unit == null || maxCount <= 0 || !filter.test(unit)) {
+            return ItemStack.EMPTY;
+        }
+        ItemStack out = unit.copy();
+        if (!simulate) {
+            unit = null;
+            setChanged();
+        }
+        return out;
+    }
+
+    @Override
+    public int count(Predicate<ItemStack> filter) {
+        return unit != null && filter.test(unit) ? 1 : 0;
+    }
+
+    // ---------------- tick ----------------
+
+    public void serverTick() {
+        if (pulseTicks > 0) {
+            pulseTicks--;
+            setChanged();
+        }
+    }
+
+    // ---------------- 拆除掉落 ----------------
+
+    /** 标记内容已处理（创造模式破坏不掉内容时调用，避免 onRemove 兜底再掉）。 */
+    public void markContentsDropped() {
+        contentsDropped = true;
+    }
+
+    /** 拆除时把门上的整托掉落（分 tick 队列），保证单元守恒。 */
+    public void dropContents(Level level, BlockPos pos) {
+        if (contentsDropped) {
+            return;
+        }
+        contentsDropped = true;
+        if (unit == null) {
+            return;
+        }
+        QueuedDrops.drop(level, pos, unit);
+        unit = null;
+        pulseTicks = 0;
+        setChanged();
+    }
+
+    // ---------------- DataLabeled ----------------
+
+    @Override
+    public String label() {
+        return label;
+    }
+
+    @Override
+    public void setLabel(String value) {
+        this.label = value == null ? "" : value;
+        setChanged();
+    }
+
+    // ---------------- 存读档 ----------------
+
+    @Override
+    protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
+        super.saveAdditional(tag, registries);
+        if (unit != null) {
+            tag.put(TAG_UNIT, unit.save(registries));
+        }
+        tag.putString(TAG_FILTER, filter);
+        tag.putInt(TAG_PULSE, pulseTicks);
+        tag.putString(TAG_LABEL, label);
+    }
+
+    @Override
+    protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
+        super.loadAdditional(tag, registries);
+        unit = tag.contains(TAG_UNIT) ? ItemStack.parseOptional(registries, tag.getCompound(TAG_UNIT)) : null;
+        if (unit != null && unit.isEmpty()) {
+            unit = null;
+        }
+        filter = tag.getString(TAG_FILTER);
+        pulseTicks = tag.getInt(TAG_PULSE);
+        label = tag.getString(TAG_LABEL);
+    }
+
+    // ---------------- 客户端同步（过滤规则供 GUI 显示） ----------------
+
+    @Override
+    public net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket getUpdatePacket() {
+        return net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket.create(this);
+    }
+
+    @Override
+    public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
+        return saveWithoutMetadata(registries);
+    }
+}

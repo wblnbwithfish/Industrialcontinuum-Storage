@@ -1,0 +1,6 @@
+{
+    "parent":  "minecraft:item/generated",
+    "textures":  {
+                     "layer0":  "mi_storage:item/agv_spawn_egg"
+                 }
+}

@@ -1,0 +1,10 @@
+{
+    "variants":  {
+                     "powered=true":  {
+                                          "model":  "mi_storage:block/vibrator"
+                                      },
+                     "powered=false":  {
+                                           "model":  "mi_storage:block/vibrator"
+                                       }
+                 }
+}

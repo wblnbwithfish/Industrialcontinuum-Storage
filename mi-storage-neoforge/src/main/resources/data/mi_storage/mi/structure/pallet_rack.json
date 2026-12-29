@@ -5,26 +5,44 @@
     "B": "mi_storage:rack_bay"
   },
   "head": [
-    ["B@B"],
-    ["BBB"],
-    ["BBB"]
+    [
+      "B@B"
+    ],
+    [
+      "BBB"
+    ],
+    [
+      "BBB"
+    ]
   ],
   "segments": [
     {
       "name": "bay",
       "layers": [
-        ["BBB"],
-        ["BBB"],
-        ["BBB"]
+        [
+          "BBB"
+        ],
+        [
+          "BBB"
+        ],
+        [
+          "BBB"
+        ]
       ],
       "min": 1,
       "max": 16
     }
   ],
   "tail": [
-    ["BBB"],
-    ["BBB"],
-    ["BBB"]
+    [
+      "BBB"
+    ],
+    [
+      "BBB"
+    ],
+    [
+      "BBB"
+    ]
   ],
   "logic": "mi_storage:rack",
   "parameters": {

@@ -16,10 +16,10 @@ MI: Storage 是 MI Core 的**独立衍生模组**（独立仓库 / jar，硬前�
 | 项 | 状态 |
 |---|---|
 | 技术栈 | MC 1.21.1 · NeoForge 21.1.268 · Java 21 · Mojmap+Parchment 2024.11.17 · MDG 2.0.149 · Gradle 9.2.1 |
-| mi-api | **0.2.0 已发布**，坐标 `io.github.muxue1230.mi:mi-api:0.2.0`（`publishToMavenLocal`），POM 无依赖 |
-| Core MVP | **已完成**：全设施、发电链/电网/传动轴/齿轮箱、管道泵阀、Core `fluid_tank`、基础控制器+传感器+数据线缆、传送带/分拣器/机械臂、LINK 站间模式、世界生成、59 GameTest |
-| S0 接口 | ✅ inventory / plc / storage / port 契约与限速 / 流体状态(压力·纯度) / 排队掉落 / 单位常量 / WearView / DataLabeled |
-| PLC 本体 | ❌ 未做。基础控制器只执行 START/STOP/VALVE/SIGNAL，**不分发 PlcCommand** → S2b 阻塞 |
+| mi-api | **0.8.0**，走 Core 公开 Maven（`https://raw.githubusercontent.com/MuXue1230-owo/IndustrialContinuum/maven`） |
+| Core 运行期 | **0.8.1**（`libs/industrial-continuum-neoforge-0.8.1.jar`，mod_id `mi`）：全设施、发电/电网/传动、管道泵阀、基础控制器+传感器+数据线缆、传送带/分拣器/机械臂、PLC 运行时（`PlcBlock` / `PlcRequests`）等 |
+| S0 接口 | ✅ inventory / plc / storage / port 契约与限速 / 流体状态(压力·纯度) / 排队掉落 / 单位常量 / WearView / DataLabeled / ControlPoint |
+| PLC 本体 | ✅ Core 0.8.1 已带 PLC 运行时：注册的 `PlcCommand` 由 `WorldIo` 世界内分发，带预算与 PENDING state 重试；Storage 的 `LOC_*` 已按 `PlcCall` schema 注册 → S2b 阻塞解除 |
 | GUI 框架 / 空间式·组合式框架 / 网络包同步 | ❌ Core 未做 → Storage 自建 GUI、自做洪水填充、自注册 payload |
 | 管网压差流量 / 保温·加热 | ❌ 压力仅用于耐压判定 → 罐体物理自算；**低温流体走 Core 普通管道会冻结堵管** |
 
@@ -30,10 +30,197 @@ MI: Storage 是 MI Core 的**独立衍生模组**（独立仓库 / jar，硬前�
 | **S0** | 仓库骨架、S0 验收测试、核心数据模型 | **G0**：仅凭发布构件编译通过；五件套 GameTest 全绿；数据模型单测过 |
 | **S1**（T1–T2，**可独立发布**） | 工业箱、托盘/物料笼、托盘货架、叉车、辊筒线、堆场、料仓+振动器、码垛/拆垛、分拣器、称重扫描、标签 | **G1**：无 PLC 完整出入库闭环；货架满载性能达标；存读档一致；拆除掉落风暴分 tick 不卡 |
 | **S2a**（T3+信息） | 筒仓、驶入式/重力货架、常压罐+防火堤、气柜、库位数据库/汇总表、DataLabeled/传感器接入、LOC_* 注册+单测 | **G2a**：基础控制器规则「读库存→启停设施」闭环；罐区规则仅成型/变动校验 |
-| **S2b** | LOC_* 世界内执行、事件推 PLC | **G2b**：Core PLC 执行器到位后接通 |
+| **S2b** | LOC_* 世界内执行、事件推 PLC | **G2b**：Core 0.8.1 PLC 执行器已到位（LOC_* 世界内执行可跑）；待补事件推 PLC / 写指令 |
 | **S3**（T4–T5） | 立体仓库（堆垛机/单双深）、料箱穿梭库、冷库、危险品库、球罐、低温罐、AGV | **G3**：2 万库位性能；空闲休眠验证；双深移库无死锁；物品守恒 |
 
 > S2 拆 a/b 的原因：PLC 本体未开工，但数据网络+传感器+InventoryApi 已能支撑规则级自动化，避免整阶段被卡死。
+> 进度（S2a）：库位数据库 `WarehouseDirectory` + `LOC_*` 指令族（`loc_query/loc_summary/loc_count/loc_find/loc_reserve/loc_commit/loc_release`）+ 货架/料仓/堆场 `ControlPoint` 接入已完成；
+> 常压立式储罐 + 防火堤（`mi_storage:atm_tank` / `mi_storage:berm`，`AtmosphericTank` / `BermCheck`，100–3000 m³、常压 1 atm、超压拒收、满罐溢流有堤拦截/无堤外泄、成型/变动时围护校验）已完成；
+> 气柜（`mi_storage:gas_holder`，`GasHolder`，500–5000 m³、恒压 1.0 bar 削峰、低压拒收、满柜放散）已完成；
+> 大型筒仓（`mi_storage:bulk_silo` / `mi_storage:silo_shell`，`SiloGeometry`，外径 5–9、高 8–24 圆柱外壳成型、净截面×高×4 堆/m³×64 容量）已完成；
+> 驶入式/重力货架（`mi_storage:drive_in_rack` / `mi_storage:gravity_rack`，`LaneRack`，4 巷道 × 深度 8 = 32 库位，驶入式 LIFO / 重力式 FIFO 由方块类型决定）已完成；
+> S2a 设施清单已全部落地；G2a 已由 `BasicControllerRuleGameTests` 验证闭环：Core `mi:basic_controller`
+> 规则读 Storage 货架 `OCCUPIED` → 控制 Core 阀门开度（有库存开 100、清空关 0）。
+> S2b 进展：`loc_put` / `loc_take` 世界内写指令（支持 `SIMULATE`）已完成；真实存取经写侧句柄
+> 推送 `StorageEvent(STORE/RETRIEVE)`（货架整库 / 工业箱容器 / 料仓 / 大型筒仓 / 驶入式货架），
+> 已由 `LocWriteCommandGameTests` 验证；Core 侧 PLC 监听 API 尚未在 mi-api 暴露（事件目前进 `StorageApi` 监听器）。
+> S3 进展：低温储罐（`mi_storage:cryo_tank`，`CryoTank`，200–2000 m³、默认 500 m³、蒸发损耗 1.0 ‰/s 每 tick 按存量蒸发、
+> 不足 1 mB 余量累加器保留、累计 BOILED_OFF、存读档含累加器）已完成；球罐（`mi_storage:sphere_tank` / `sphere_shell`，
+> `SphereGeometry` 外径 9–15 奇数球壳、`SphereTank` 设计压力上限 1.6 bar 超压拒收 / 安全阀 1.3 bar 泄放 10% 封顶罐压）已完成；
+> 立体仓库（`mi_storage:asrs_single` / `asrs_double`，`Asrs`，2 巷道 × 8 列 × 4 层：单深 64 / 双深 128 库位，
+> 堆垛机按移动距离 + 倒库代价调度、双深优先后排/倒库额外 2 步、存取推存储事件）已完成；
+> 冷库（`mi_storage:cold_room` / `cold_panel`，`ColdRoom`：围护封闭空间洪水填充 ≤16384 格、目标温度 -30–10°C 默认 -5°C、
+> 每 tick 变 0.1°C、≤4°C 腐烂延缓 0.25 倍）与危险品库（`mi_storage:hazard_store` / `haz_wall`，`HazardRoom`：同围护规则 +
+> 危险品分类标记）已完成；料箱穿梭库（`mi_storage:miniload`，`MiniLoad`，1 巷道 × 8 列 × 4 层 = 32 只料箱、
+> 每箱 16 件；穿梭车 + 提升机按 `|Δbay|+|Δlevel|` 调度；可跨箱拆分入库/拼箱出库，存取推存储事件）已完成；
+> AGV（实体 `mi_storage:agv` + `mi_storage:guide_marker` + PLC `mi_storage:agv_dispatch`：网格轴向路线每 tick 1 格、
+> 单堆载货 64 件仅停稳可装卸、32 格内最近 AGV、目标须有导引标记、L 形路线）已完成；S3 清单全部落地。
+> G3 证据（`AsrsGateTest`）：20480 库位（8×40×32×2）300 入 + 300 出耗时远低于 5s 且守恒；双深满库 16 托
+> 反复取放 50 轮无死锁、`relocate` 移库守恒、剩余全部可取出；空闲休眠：Asrs/MiniLoad 无 ticker、冷库达温后
+> 不 dirty、低温空罐 tick=0、RackLogic 成型后 `ctx.idle()`。
+> S3 规格补齐：立体仓库默认升级为 2 巷道 × 20 列 × 25 层（单深 1000 / 双深 2000 库位，仍可配至 20480）；
+> 堆垛机磨损按存取次数累计（容量 200000，`WearView.Provider` 暴露 `stacker`，模拟不计、读档保留）。
+> 料箱穿梭库默认升级为 2 巷道 × 20 列 × 15 层 = 600 只料箱（规格 500–5000 料箱），每箱 16 件。
+> 立体仓库 FIFO 任务队列 ≤16（`queueStore/queueExtract/tickTasks`，每 tick 处理一个任务，出库产物进 64 件暂存；
+  满库入库等待不丢货；存读档/拆除守恒）已完成。
+> 球罐超压损毁（来料压力 > 1.6 bar：本次拒收 + 罐内全部泄放计入 VENTED + RUPTURED 损毁态拒收一切来料，
+> `repair()` 修复；模拟不损毁；存读档保留）已完成（Core mi-api 暂无压力损毁接口，损毁语义在 Storage 侧实现）。
+> G3 性能基线补齐：`docs/perf-baseline.md` 已含 Asrs 20480 库位存档体积（gzip ~10 KB）与反序列化+恢复耗时（~92 ms 平均）
+> 及单次存取代理耗时。
+> 守恒补齐：大型筒仓控制器拆除时仓内散料按 64/堆经 `QueuedDrops` 分 tick 掉落（`BulkSiloBlock.onRemove` →
+> `dropContents`），新增 GameTest 验证 150 沙拆除掉落守恒。
+> Asrs / MiniLoad / 驶入式货架拆除掉落同样改走 `QueuedDrops` 分 tick 队列，并各补 1 条拆除掉落守恒 GameTest。
+> 料仓（`silo`）与散料堆场（`yard_stake`）拆除掉落同样改走 `QueuedDrops` 分 tick 队列并补守恒 GameTest；
+> AS/RS 任务取消守恒：`Asrs.cancelQueue()` 清空队列与暂存并返还其中持有的货物（PLAN 5.5「任务取消」路径），
+> `AsrsBlockEntity.cancelQueue()` 暴露；编译期 `-Xlint:deprecation` 0 警告。
+> 统一整库宿主：`port.StorageHost` 收敛 Asrs / MiniLoad / LaneRack / BulkSilo / Silo / YardStake 的整库查询与读写，
+> 接入 `StorageInventoryProvider`（view/handle）、`WarehouseDirectory` 标签登记/注销与 `LOC_*` 指令族；
+> `StorageHostTest` 3 单测 + `StorageHostGameTests` 5 条 GameTest 覆盖。
+> 拆除掉落统一：工业箱 / 码垛机服务端掉落也改走 `QueuedDrops` 分 tick 队列（性能红线 7）。
+> 单托盘单元设施守恒：分拣器 / 辊筒 / 称重台 / 扫描门拆除时槽内整托经 `QueuedDrops.drop` 掉落；
+> 称重台 / 扫描门补注册 `Capabilities.ItemHandler.BLOCK`（`PalletUnitItemHandler`）；`UnitMachineGameTests` 2 条覆盖。
+> 工业箱接入库位数据库：`CrateBlockEntity` 登记/注销 `WarehouseDirectory`，`LocSupport` 标签解析增加容器兜底，
+> 按标签的 `LOC_*` 指令对工业箱生效；`StorageHostGameTests` 增 1 条覆盖。
+> 预留闭环：`StorageHostGameTests.storage_host_reserve_commit_flow` 验证 Core 预留体系
+> （reserve/commit/release）经 `StorageInventoryProvider` 对 `StorageHost` 完整生效。
+> 货架并入统一宿主：`RackHost extends StorageHost`，货架控制器实现整库接口并推存储事件；
+> provider / LocSupport 收敛为单一 `StorageHost` 判定（保留货架 O(1) 快路径）；`StorageHostGameTests` 增 1 条覆盖。
+> 数据网络补齐：工业箱/码垛机/分拣器/辊筒/存取口补 `DataPointProvider`，码垛机/分拣器/辊筒/存取口/称重台/扫描门
+> 补 `DataLabeled`（标签持久化、LabelItem 可贴）；`DataNetworkGameTests` 1 条覆盖。
+> 创造破坏修复：工业箱/码垛机/货架控制器 `playerWillDestroy` 创造模式打 `markContentsDropped()`，
+> 修复 onRemove 兜底仍掉内容；`CreativeBreakGameTests` 1 条覆盖（含生存对照）。
+> 工业箱端口限速：`CrateBlockEntity implements PortRateLimit.Limited`，新增 `CrateItemHandler` 包 `InvWrapper`
+> 按 `ports.itemsPerTick` 限速；`CrateGameTests` 增 1 条覆盖。
+> 存取口绑定任意整库宿主：`AccessPortBlockEntity` 邻接拉取从仅 `RackHost` 扩展到 `RackHost` 优先 +
+> 任意 `StorageHost`（通用整托/散件入库分支）；`AccessPortGameTests` 增 1 条覆盖。
+> 存取口存储事件：货架快路径补推 STORE/RETRIEVE（仓库坐标 = 邻接宿主坐标，模拟不耗令牌）；
+> `AccessPortGameTests` 增 1 条覆盖。
+> 工业箱满载存读档：`CrateGameTests.crate_full_load_roundtrip` 覆盖 54 槽满载 + 逐槽锁定 + 标签。
+> 工业箱漏斗对接：`CrateGameTests.crate_hopper_compat` 覆盖上漏斗推入与下漏斗拉取；
+> 新增 `DropProbe` 近邻掉落探针并替换多处宽 AABB 扫描，消除并行用例掉落物串区。
+> `loc_summary` 通用容器分支：`LocSummaryCommand` 对 `Container` 目标给出真实容量与 `free`。
+> `loc_count` 通用分支：输出 `slots` 统一为占用库位数（与货架/StorageHost 分支口径一致）。
+> Asrs / LaneRack 部分入库按实际接受量推 STORE 事件；超堆（>64）按堆上限拆多库位入库并补 `totalCount()`；
+> `AsrsTest` / `LaneRackTest` 增拆堆单测，`StorageHostGameTests` 增 `asrs_partial_insert_fires_store_event`。
+> 存取口被拒入库不耗令牌：`insertLoose` / `insertPalletUnit` / `insertLooseGeneric` / `insertPalletGeneric`
+> 先模拟确认可接受量再扣令牌（无同种托盘、未知 pallet_id、货架/宿主满均不扣）；
+> `AccessPortGameTests` 增 `port_rejected_insert_does_not_burn_tokens`。
+> 存储事件载荷按单堆上限拆分：新增 `port.StorageEvents`，各宿主与 `EventFiringHandle` 事件推送统一收口；
+> `StorageHostGameTests` 增 `silo_large_event_stack_is_split_to_max_stack`。
+> ControlPoint 读键统一：新增 `port.StorageControl`（SLOTS/OCCUPIED/FREE/TOTAL/KINDS/COUNT:<item>），
+> 各整库宿主补齐 TOTAL/KINDS/COUNT，工业箱与码垛/拆垛机实现 ControlPoint（MODE/LOOSE/PALLET），
+> 分拣器/辊筒/称重台/扫描门/存取口补 ControlPoint 数值读键，货架控制器 `countItem/kinds` 走增量汇总表 O(1)；
+> `StorageHostTest` 增控制点读键单测；
+> G2a 补工业箱闭环：`BasicControllerRuleGameTests` 增 `basic_controller_rule_reads_crate_and_drives_valve`；
+> `StorageHostTest` 增 `containerControlKeysReadUniformly`；
+> 工业箱能力路径补推存储事件：`CrateItemHandler` 真实入库/出库推 STORE/RETRIEVE（仓库坐标=工业箱），
+> `CrateGameTests.crate_hopper_compat` 补事件守恒断言；
+> 修复 `RackStorage.extract` 部分取货后 `SummaryTable.locations` 丢失原托库位，`RackStorageTest` 补断言；
+> 修复 `MiniLoad` 料箱容量按 `min(binCapacity, item maxStack)` 截断（入库拆箱 + 读档），`MiniLoadTest` 补断言；
+> 修复叉车与货架 GUI 上下架绕过事件：新增 `RackControllerBlockEntity.extractPallet/insertPallet`，
+> `ForkliftGameTests.forklift_rack_roundtrip` / `RackMenuGameTests` 补 RETRIEVE/STORE 断言；
+> 存取口货架快路径补置脏邻接宿主（`markBoundChanged`）；
+> `LaneRack.restoreLane` 对超堆栈按堆上限拆槽；`MiniLoad` 增 `countItem/kinds` 直扫料箱，
+> `MiniLoad.restore` 超堆栈拆到后续空箱；`Asrs.restore` 超堆栈按堆上限拆到后续空库位；
+> 散料 ItemHandler/拆除掉落按物品实际堆叠上限拆分；`Asrs` 任务队列/出库暂存按物品堆叠上限，
+> 队列入库任务实际入库补推 STORE 事件（暂存取货由 extract 推 RETRIEVE 不双推）；
+> 工业箱 LOC 写指令补事件闭环断言；工业箱 `setItem` 按物品 maxStack 截断；
+> 工业箱 GUI 人工点击 / Shift 搬运按容器净变化补推 STORE/RETRIEVE（仅切换锁定不推），
+> `CrateGameTests.crate_gui_manual_move_fires_storage_events` 覆盖；
+> 码垛/拆垛机能力路径改用 `PalletMachineItemHandler`（托盘槽上限 1，插入按实际可容纳量返回余量，
+> 避免同 UUID 多托被 `setItem` 截断吞货），`PalletMachineGameTests.pallet_machine_capability_clamps_pallet_slot` 覆盖；
+> 存取口通用宿主整托入库改为按「每次 1 托」扣整托令牌（同 UUID 多托不再绕过整托节流），
+> `AccessPortGameTests` 补断言；`loc_put`/`loc_take` SIMULATE 改为一次试算（不再循环重复计入
+> 同一份容量/库存），`ContainerInventoryHandle` 空槽按物品 maxStack 填充，`RackStorage.insert`
+> 模拟不再重复占用同一空位；`RackStorage` 每托容量改按 `16 × max(1, 物品 maxStack)` 计算
+> （`insert`/`topUp` 同口径）；存取口 `count` 邻接 `StorageHost` 时走宿主 `count(filter)`
+> （修复 Asrs/驶入式货架跨库位计数漏计）；堆场出料 simulate 改为 `ArchState.predictMoisture`
+> 只读预测受潮态（模拟不再改动堵塞状态）；`PalletItem.withPallet` 写入 `MAX_STACK_SIZE=1`
+> （满托不可堆叠、空托仍 64）；工业箱 GUI 锁定格判定改用本菜单 `getCarried()`
+> （手持物品点击不再被误判空手切锁）；`balance_check.py` 对齐货架每托容量新公式并恢复通过；
+> `loc_find` 延迟到首次扫到库位才取整库快照；工业箱 GUI 放置/Shift 搬入超堆物品守恒断言
+> （`crate_gui_clamps_to_item_max_stack`）；散料能力 `extractItem` 单次按槽位上限与物品 maxStack
+> 截断（料仓/大型筒仓/堆场）；料箱穿梭库能力 `extractItem` 同样按槽位上限与物品 maxStack 截断
+> （`MiniLoad.firstStoredItem()`）；存取口能力 `extractItem` 按声明槽位上限截断；称重台红石填充
+> 比例按当前托物品满载容量（`PALLET_STACKS × 物品 maxStack`）换算；其余带内容设施
+> （立体仓库/料箱库/驶入式与重力货架/料仓/大型筒仓/堆场/称重台/扫描门/辊筒/分拣器）
+> 补齐创造模式破坏不掉内容（`contentsDropped` 标记 + 方块 `playerWillDestroy` 判定），
+> `CreativeBreakGameTests` 新增 8 类设施创造破坏零掉落断言；大型筒仓拆外壳缩容不再丢存量
+> （`SiloStore.restoreKeepingOverflow`，超容量只出不进，新增单测 + `BulkSiloGameTests`
+> `bulk_silo_shell_shrink_preserves_contents`）；`SiloBlock`/`BulkSiloBlock` onRemove 补客户端判断；
+> 球罐拆外层球壳缩容同样不丢存量（`SphereTank.loadKeepingOverflow`、`receive` room 下限 0，
+> 新增单测 + `SphereTankGameTests.sphere_tank_shell_shrink_preserves_contents`）；
+> AGV 载货上限改为 `min(64, 物品 maxStack)`（末影珍珠一车 16，读档同口径），新增单测与
+> `AgvGameTests` 断言；存取口 `extract` 先模拟探明物品并按物品单堆上限截断（货架/料箱库
+> 跨库位不再拼出超堆），`AccessPortGameTests` 补末影珍珠断言；料仓读档改用
+> `restoreKeepingOverflow`（容量配置调小后读档不吞存量），`SiloGameTests` 补断言；
+> 常压罐/气柜/低温罐补 `loadKeepingOverflow` 与 `receive` 的 `room≥0` 保护（超容量只出不进），
+> 三份单测 + `AtmTankGameTests` 补断言；储罐/气柜/球罐 `receive` 统计变化（拒收/溢流/放散）
+> 同样置脏，新增 `AtmTankGameTests.atm_tank_rejection_and_contained_overflow_mark_changed`；
+> 辊筒/分拣器接入称重台与扫描门（整托可沿辊筒线串过称重台、扫描门），新增 GameTest
+> `UnitMachineGameTests.roller_line_passes_through_weigh_and_scan`；
+> 冷库/危险品库跨区块围护在区块未加载中止后每 20 tick 重试成型（`EnclosedZone.floodDetailed`，
+> 危险品库补 ticker），新增单测；冷库/危险品库接入 Core `RoomApi`（类型登记、成型发布、
+> 失效/移除撤回，冷库暴露开尔文温度属性），`ZoneRoomGameTests` 补断言；
+> 料仓/大型筒仓结拱时模拟出料与真实一致返回空，新增 `BulkSiloGameTests` 断言；
+> 称重台红石比例按台面单元实际容量（托盘 16 堆 / 物料笼 27 堆）换算；
+> `PalletRecord` 记录承载容器（托盘/物料笼）与堆数，货架/叉车/存取口/GUI 取放与补货保留
+> 物料笼身份及 27 堆容量；存取口整托入库模拟不再改写登记簿容器字段；
+> 货架 `insertPallet` 拒绝同 UUID 重复上架（`hasPallet`），存取口重复 UUID 整份退回且
+> 不耗整托令牌，登记簿 `update` 移到插入成功后；货架 GUI 网格客户端同步显示、按记录容器物化
+> （物料笼显示笼）、客户端汇总/页数同步；分拣规则长度/距离校验、货架取货先取后发原子化；
+> 分拣器右键打开 GUI 且规则/标签经更新包同步客户端；工业箱/码垛机打开菜单补写附加坐标；
+> 工业箱锁定格经更新包同步客户端（`getUpdateTag` 携带锁定表与槽内容，`setLock` 触发更新包）
+> 且 `CrateScreen` 对锁定槽位描金色边框；辊筒从上游辊筒拉取要求其 `progress >= 1.0`
+> （修复辊筒链被下游空辊筒即时拉走、慢速档在途时间失效）；扫描门过滤规则 GUI
+> （`ScanGateRuleHandler` / `SetScanFilterPayload` / `ScanGateMenu` / `ScanGateScreen`，
+> 右键打开、服务端校验、更新包同步规则）；冷库 `ControlPoint.writeControl("TARGET_C", …)`
+> 支持 -30..10°C 设定目标温度；四类储罐方块支持空桶装罐 / 流体桶倒入（`TankBucketInteraction`）；
+> 危险品库分类 GUI（`HazardClassHandler` / `SetHazardClassPayload` / `HazardStoreMenu` / `HazardStoreScreen`，
+> 右键打开、更新包同步、数据点 `hazard_class`）；消除两条 GameTest 跨运行残留抖动
+> （托盘方块实体先清空气再放、分拣器/辊筒摆前清残留单元、用例自清掉落物；连续两次 123 全绿）；
+> 冷库目标温度 GUI（`ColdRoomTargetHandler` / `SetColdRoomTargetPayload` / `ColdRoomMenu` / `ColdRoomScreen`）；
+> 创造页签 `mi_storage:storage` + AGV 生成物品 `mi_storage:agv_spawn_egg`（含生成物品贴图/模型）；
+> 33 个可放置方块战利品表（破坏掉落自身，托盘/物料笼走自定义掉落）；
+> 叉车/AGV 占位实体渲染（`PlaceholderBoxRenderer`）+ `agv.png`；GameTest 每次跑前清 `run/world`、
+> 清理跨用例/跨运行残留（`CreativeBreakGameTests`/`MiniLoadGameTests`/`LootTableGameTests`）；
+> 叉车骑乘改为真实断言 `forklift_player_can_ride`（mock 玩家，`FakePlayer` 不能骑乘）；
+> 四个配置界面打开即聚焦输入框 + Enter 提交；冷库/危险品库待区块加载重试改指数退避；
+> `gen_manual.py` 新增「交互与界面」章节并重新生成 `docs/MANUAL.md`；
+> 托盘/物料笼物品提示（容量 + 满托金色已装载），`PalletGameTests.pallet_tooltip_shows_capacity_and_loaded`；
+> 球罐损毁态玩家修复路径（手持 Core 扳手 `mi:wrench` 右键控制器清除 RUPTURED），
+> `SphereTankGameTests.sphere_tank_wrench_repairs_rupture`；
+> 冷库/危险品库 `Room.contains` 改为按洪水填充逐格成员精确判定（`EnclosedZone.Result.interior`），
+> 新增单测 `interiorObstacleExcludedFromContains` 与 GameTest `cold_room_room_view_contains_only_interior_cells`；
+> 数据点补齐（储罐温度/压力参数、散料容量、立体库维度、存取口速率、称重/扫描门状态）并新增
+> `DataNetworkGameTests.tanks_and_bulk_hosts_expose_control_parity_data_points`；
+> 大型筒仓结拱可由邻接通电振动器疏通（`BulkSiloBlockEntity.vibrate()`），
+> 新增 GameTest `bulk_silo_vibrator_clears_jam`；
+> 大型筒仓/球罐读档遇未加载区块改指数退避重试（`awaitingChunks` + `getTicker`，与冷库/危险品库同策略）；
+> 常压储罐防火堤校验同样补 `awaitingChunks` 退避重试（`AtmTankBlockEntity.revalidateBerm` + `getTicker`），
+> 且扫描不完整时不改写存档的 `contained` 判定；
+> 四个设置类 payload 被拒时动作栏提示 `message.mi_storage.setting_rejected`，新增设置校验 GameTest；
+> 四个设置界面按钮/标签改为 `gui.mi_storage.*` 语言键（en/zh_cn 均有）；
+> 贴标签与部分拆垛重建 `PalletRecord` 时保留物料笼的 `container` / `capacityStacks`；
+> 称重台/扫描门补红石端到端 GameTest（相邻比较器实读模拟输出），AGV 路线用例改条件等待；
+> 叉车可拾放地面上的托盘/物料笼方块（`pickFrom`/`placeInto` 新增 `PalletBlockEntity` 与空位分支，保留 `pallet_id`）
+> 及码垛机/拆垛机托盘槽（拆垛机可放可取、码垛机只出不进），新增 GameTest `forklift_picks_and_places_ground_pallet_blocks`
+> 与 `forklift_picks_and_places_pallet_machine_slot`，手册补叉车行与交互说明；
+> 叉车/AGV 覆写 `isPickable()` 可被右键选中，叉车普通右键骑乘、潜行+右键上下架，AGV 右键人工装卸
+> （新增 GameTest `forklift_interact_rides_and_sneak_uses_blocks`、`agv_player_interact_loads_and_unloads_cargo`）；
+> 生成 `mineable/pickaxe`（全部机器/结构方块）与 `mineable/axe`（木托盘）方块标签，
+> 新增 GameTest `all_storage_blocks_have_mining_tool_tag`；
+> 新增 GameTest `forklift_rides_along_rider_facing`（骑乘驱动实际位移验证）；
+> 新增叉车/AGV 存读档保留载货与生成物品 GameTest（`forklift_save_load_keeps_pallet`、
+> `forklift_spawn_item_spawns_entity`、`agv_save_load_keeps_cargo_and_position`）；
+> 手册交互表补码垛机/拆垛机、存取口、称重台并重生成；手册辊筒行对齐实际输送行为；
+> 修复 GUI 槽位规则被原版 `Slot.mayPlace` 绕过（`AbstractStorageMenu.addStorageSlots` 委托 `canPlaceItem`），
+> 新增 GameTest `pallet_machine_gui_quickmove_and_slot_rules`、`crate_gui_locked_slot_rejects_other_items`；
+> 修复 `RackMenu` 取整托只查主背包 36 格（不占盔甲/副手槽）；
+> 新增 `GuiOpenGameTests` 覆盖 10 个 GUI 方块空手右键入口与 MenuProvider `createMenu` 槽数；AGV 路线测试显式 tick 去抖动；
+> 新增 `pallet_block_save_load_keeps_id_and_record`；10 处拆除/破坏掉落断言改 `waitUntil` 去抖动；手册补挖掘工具标签说明；
+> 新增 `rack_menu_paging_maps_grid_and_clamps`（货架界面翻页映射与夹取）；手册货架行注明 interim 128 库位现状；
+> 绿基线 228 单测 + 149 GameTest + balance_check。
 
 ## 4. 设施与阶段映射
 

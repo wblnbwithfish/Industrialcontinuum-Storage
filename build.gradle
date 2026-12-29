@@ -18,7 +18,8 @@ subprojects {
         // Core 的 mi-api 发布在这里（GitHub 上的 maven 分支）
         maven {
             name = 'modernIndustryGithubMaven'
-            url = 'https://raw.githubusercontent.com/Nexa-MC/ModernIndustry/maven'
+            url = 'https://raw.githubusercontent.com/MuXue1230-owo/IndustrialContinuum/maven'
+            content { includeModule 'io.github.muxue1230.mi', 'mi-api' }
         }
     }
 

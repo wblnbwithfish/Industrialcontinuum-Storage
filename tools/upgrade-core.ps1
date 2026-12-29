@@ -19,7 +19,7 @@
 param(
     [Parameter(Mandatory = $true)][string]$ApiVersion,
     [Parameter(Mandatory = $true)][string]$ModTag,
-    [string]$CoreRepo = 'Nexa-MC/ModernIndustry',
+    [string]$CoreRepo = 'MuXue1230-owo/IndustrialContinuum',
     [string]$Proxy = 'http://127.0.0.1:7897',
     [switch]$SkipRegression
 )
@@ -69,7 +69,7 @@ $apiOk = $apiFiles.Count -gt 0
 $rel = Invoke-GhJson -Gh $gh -Path "repos/$CoreRepo/releases/tags/$ModTag"
 $asset = $null
 if ($rel -and $rel.assets) {
-    $asset = $rel.assets | Where-Object { $_.name -like 'modern-industry-neoforge-*.jar' } | Select-Object -First 1
+    $asset = $rel.assets | Where-Object { $_.name -like '*-neoforge-*.jar' } | Select-Object -First 1
 }
 $modOk = ($null -ne $asset)
 
@@ -104,7 +104,7 @@ foreach ($f in @("mi-api-$ApiVersion.jar", "mi-api-$ApiVersion.pom", "mi-api-$Ap
 # ---------------- 2. release jar → libs/（单 jar 纪律） ----------------
 $libs = Join-Path $repo 'libs'
 New-Item -ItemType Directory -Force -Path $libs | Out-Null
-Get-ChildItem $libs -Filter 'modern-industry-neoforge-*.jar' -ErrorAction SilentlyContinue |
+Get-ChildItem $libs -Filter '*-neoforge-*.jar' -ErrorAction SilentlyContinue |
     ForEach-Object { Remove-Item $_.FullName -Force; Write-Output "  删旧 jar: $($_.Name)" }
 Invoke-WebRequest $asset.browser_download_url -Proxy $Proxy -OutFile (Join-Path $libs $asset.name) -UseBasicParsing -TimeoutSec 300
 Write-Output "  libs/: $($asset.name)"
@@ -112,7 +112,7 @@ Write-Output "  libs/: $($asset.name)"
 # syncMiJar 只拷不删，不手动清会双 jar 崩
 $runMods = Join-Path $repo 'mi-storage-neoforge/run/mods'
 if (Test-Path $runMods) {
-    Get-ChildItem $runMods -Filter 'modern-industry-neoforge-*.jar' -ErrorAction SilentlyContinue |
+    Get-ChildItem $runMods -Filter '*-neoforge-*.jar' -ErrorAction SilentlyContinue |
         ForEach-Object { Remove-Item $_.FullName -Force }
     Write-Output "  清 run/mods 旧 Core jar"
 }
@@ -130,9 +130,8 @@ if ($SkipRegression) {
     Write-Output "跳过回归（-SkipRegression）。"
     exit 0
 }
-$env:JAVA_HOME = 'D:\toolchain\jdk21'
-$env:GRADLE_USER_HOME = 'D:\toolchain\gradle-home'
-$env:Path = "D:\toolchain\jdk21\bin;D:\toolchain\git\cmd;" + $env:Path
+if (-not $env:JAVA_HOME) { $env:JAVA_HOME = 'D:\6\dependency\jdk-21' }
+if (-not $env:GRADLE_USER_HOME) { $env:GRADLE_USER_HOME = 'D:\6\dependency\gradle-home' }
 Set-Location $repo
 & .\gradlew.bat :mi-storage:test --offline --console=plain
 if ($LASTEXITCODE -ne 0) { Write-Output "回归失败：:mi-storage:test"; exit 5 }

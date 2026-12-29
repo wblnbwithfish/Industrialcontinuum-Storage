@@ -32,7 +32,7 @@ dependencies {
 tasks.named('jar', Jar) {
     from(project(':mi-storage').sourceSets.main.output)
     // 发布 jar 不含 GameTest（dev run 用 classes 目录，不读 jar）
-    exclude 'io/github/wblnn/mistorage/gametest/**'
+    exclude 'io/github/muxue1230/mi/storage/gametest/**'
     exclude 'data/mi_storage/structure/empty.nbt'
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 }
@@ -40,8 +40,17 @@ tasks.named('jar', Jar) {
 // 运行期硬前置 Core：把 libs/ 下的 Core fat jar 同步到 run/mods
 tasks.register('syncMiJar', Copy) {
     from file("${rootProject.projectDir}/${miCoreJarDir}")
-    include 'modern-industry-neoforge-*.jar'
+    include 'industrial-continuum-neoforge-*.jar', 'modern-industry-neoforge-*.jar'
     into layout.projectDirectory.dir('run/mods')
+}
+
+// GameTest 世界（run/world）跨运行持久化：残留掉落物/方块实体会造成用例抖动，
+// 且世界不断堆积（曾到 600MB+、600+ region），拖慢区块卸载直到 server 卡死。
+// 每次 gameTestServer 前清掉世界目录，用例从干净世界开始、结果可复现。
+tasks.matching { it.name == 'runGameTestServer' }.configureEach {
+    doFirst {
+        delete layout.projectDirectory.dir('run/world')
+    }
 }
 
 var generateModMetadata = tasks.register('generateModMetadata', ProcessResources) {
