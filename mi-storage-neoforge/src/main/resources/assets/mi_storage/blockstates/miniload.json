@@ -1,7 +1,7 @@
 {
-    "variants":  {
-                     "":  {
-                              "model":  "mi_storage:block/miniload"
-                          }
-                 }
+  "variants": {
+    "": {
+      "model": "mi_storage:block/miniload"
+    }
+  }
 }

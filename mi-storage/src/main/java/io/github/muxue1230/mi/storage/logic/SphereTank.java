@@ -1,7 +1,9 @@
 package io.github.muxue1230.mi.storage.logic;
 
 import io.github.muxue1230.mi.api.fluid.TemperedFluid;
+import io.github.muxue1230.mi.api.fluid.VesselSafety;
 import io.github.muxue1230.mi.api.material.PurityGrade;
+import io.github.muxue1230.mi.api.multiblock.DropSink;
 import io.github.muxue1230.mi.api.port.FluidEndpoint;
 import io.github.muxue1230.mi.api.unit.Temperature;
 import io.github.muxue1230.mi.api.unit.Units;
@@ -28,8 +30,11 @@ public final class SphereTank implements FluidEndpoint {
     public static final double MAX_PRESSURE_BAR = 1.6;
     public static final double SAFETY_VALVE_BAR = 1.3;
     public static final int VENT_PERMILLE = 100;
+    private static final VesselSafety.FixedValve VALVE =
+            new VesselSafety.FixedValve(Units.bar(MAX_PRESSURE_BAR), Units.bar(SAFETY_VALVE_BAR), VENT_PERMILLE);
 
     private final long capacity;
+    private final VesselSafety safety = new VesselSafety();
 
     private Fluid fluid = Fluids.EMPTY;
     private long amount;
@@ -37,9 +42,7 @@ public final class SphereTank implements FluidEndpoint {
     private long pressurePa = Units.ATMOSPHERE_PA;
     private PurityGrade purity = TemperedFluid.DEFAULT_PURITY;
 
-    private long vented;
     private long overflowed;
-    private boolean ruptured;
 
     public SphereTank(long capacityMb) {
         if (capacityMb <= 0) {
@@ -94,7 +97,7 @@ public final class SphereTank implements FluidEndpoint {
     }
 
     public long vented() {
-        return vented;
+        return safety.vented();
     }
 
     public long overflowed() {
@@ -103,16 +106,12 @@ public final class SphereTank implements FluidEndpoint {
 
     /** 超压损毁状态：罐内已全部泄放，拒收一切来料，需 {@link #repair()} 修复。 */
     public boolean ruptured() {
-        return ruptured;
+        return safety.ruptured();
     }
 
     /** 修复损毁状态；仅损毁时可修复，返回是否发生修复。 */
     public boolean repair() {
-        if (!ruptured) {
-            return false;
-        }
-        ruptured = false;
-        return true;
+        return safety.repair();
     }
 
     public TemperedFluid stored() {
@@ -137,67 +136,46 @@ public final class SphereTank implements FluidEndpoint {
         if (incoming == null || incoming.isEmpty() || incoming.amount() <= 0) {
             return 0;
         }
-        if (ruptured) {
+        if (safety.ruptured()) {
             return 0;
         }
         if (fluid != Fluids.EMPTY && fluid != incoming.fluid()) {
             return 0;
         }
-        if (incoming.pressure() > maxPressurePa()) {
-            // 超压损毁：本次来料拒收（留在来源侧），罐内现有存量全部泄放计入 vented，罐体进入损毁态
+        VesselSafety.Intake intake = safety.receive(VALVE, incoming, amount, capacity, simulate);
+        if (intake.action() == VesselSafety.Action.LOCKED) {
+            return 0;
+        }
+        if (intake.action() == VesselSafety.Action.RUPTURE) {
+            // 超压损毁：本次来料拒收（留在来源侧），原库存由宿主排空（累计泄放已由 VesselSafety 记账）
             if (!simulate) {
-                if (!isEmpty()) {
-                    vented += amount;
-                }
                 resetContents();
-                ruptured = true;
             }
             return 0;
         }
-        long room = Math.max(0L, capacity - amount);
-        long accepted = Math.min(room, incoming.amount());
-        long excess = incoming.amount() - accepted;
+        long consumed = intake.consumed();
+        long excess = incoming.amount() - consumed;
         if (simulate) {
-            return accepted;
+            return consumed;
         }
-        if (accepted > 0) {
-            boolean valveOpens = incoming.pressure() > safetyValvePa();
-            long vent = valveOpens ? accepted * VENT_PERMILLE / 1000L : 0L;
-            long storedAmount = accepted - vent;
-            if (vent > 0) {
-                vented += vent;
-            }
-            long cappedPressure = valveOpens ? safetyValvePa() : incoming.pressure();
-            if (fluid == Fluids.EMPTY) {
-                fluid = incoming.fluid();
-                temperature = incoming.temperature();
-                purity = incoming.purity();
-                amount = storedAmount;
-                pressurePa = cappedPressure;
-            } else {
-                long total = amount + storedAmount;
-                if (total > 0) {
-                    double weighted = ((double) temperature * amount
-                            + (double) incoming.temperature() * storedAmount) / total;
-                    temperature = (int) Math.round(weighted);
-                }
-                purity = PurityGrade.min(purity, incoming.purity());
-                amount = total;
-                pressurePa = Math.max(pressurePa, cappedPressure);
-            }
-            if (amount <= 0) {
-                resetContents();
-            }
+        TemperedFluid retained = intake.retained();
+        if (!retained.isEmpty()) {
+            TemperedFluid next = isEmpty() ? retained : stored().mix(retained);
+            fluid = next.fluid();
+            amount = next.amount();
+            temperature = next.temperature();
+            pressurePa = next.pressure();
+            purity = next.purity();
         }
         if (excess > 0) {
             overflowed += excess;
         }
-        return accepted;
+        return consumed;
     }
 
     /** 按罐内记录压力抽出至多 {@code maxAmount}；模拟模式不改变状态。 */
     public TemperedFluid drain(long maxAmount, boolean simulate) {
-        if (ruptured || isEmpty() || maxAmount <= 0) {
+        if (safety.ruptured() || isEmpty() || maxAmount <= 0) {
             return TemperedFluid.EMPTY;
         }
         long taken = Math.min(amount, maxAmount);
@@ -209,6 +187,16 @@ public final class SphereTank implements FluidEndpoint {
             }
         }
         return out;
+    }
+
+    /** 拆罐时整份移交流体（保留温度、压力与纯度）并清空罐内库存。 */
+    public void dismantle(DropSink sink) {
+        if (sink == null || isEmpty()) {
+            return;
+        }
+        TemperedFluid portion = stored();
+        resetContents();
+        sink.fluid(portion);
     }
 
     private void resetContents() {
@@ -230,11 +218,8 @@ public final class SphereTank implements FluidEndpoint {
             tag.putLong("pressure", pressurePa);
             tag.putString("purity", purity.getSerializedName());
         }
-        tag.putLong("vented", vented);
+        safety.save(tag);
         tag.putLong("overflowed", overflowed);
-        if (ruptured) {
-            tag.putBoolean("ruptured", true);
-        }
         return tag;
     }
 
@@ -271,9 +256,8 @@ public final class SphereTank implements FluidEndpoint {
                 }
             }
         }
-        vented = Math.max(0, tag.getLong("vented"));
+        safety.load(tag);
         overflowed = Math.max(0, tag.getLong("overflowed"));
-        ruptured = tag.getBoolean("ruptured");
     }
 
     private static PurityGrade parsePurity(String raw) {

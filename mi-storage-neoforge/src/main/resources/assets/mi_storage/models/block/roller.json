@@ -1,6 +1,230 @@
 {
-    "parent":  "minecraft:block/cube_all",
-    "textures":  {
-                     "all":  "mi_storage:block/roller"
-                 }
+  "parent": "minecraft:block/block",
+  "textures": {
+    "rail": "mi_storage:block/roller_rail",
+    "roller": "mi_storage:block/roller",
+    "particle": "mi_storage:block/roller_rail"
+  },
+  "elements": [
+    {
+      "from": [
+        0,
+        0,
+        0
+      ],
+      "to": [
+        2,
+        6,
+        16
+      ],
+      "faces": {
+        "north": {
+          "texture": "#rail"
+        },
+        "south": {
+          "texture": "#rail"
+        },
+        "east": {
+          "texture": "#rail"
+        },
+        "west": {
+          "texture": "#rail"
+        },
+        "up": {
+          "texture": "#rail"
+        },
+        "down": {
+          "texture": "#rail"
+        }
+      }
+    },
+    {
+      "from": [
+        14,
+        0,
+        0
+      ],
+      "to": [
+        16,
+        6,
+        16
+      ],
+      "faces": {
+        "north": {
+          "texture": "#rail"
+        },
+        "south": {
+          "texture": "#rail"
+        },
+        "east": {
+          "texture": "#rail"
+        },
+        "west": {
+          "texture": "#rail"
+        },
+        "up": {
+          "texture": "#rail"
+        },
+        "down": {
+          "texture": "#rail"
+        }
+      }
+    },
+    {
+      "from": [
+        2,
+        1,
+        1
+      ],
+      "to": [
+        14,
+        3,
+        15
+      ],
+      "faces": {
+        "north": {
+          "texture": "#rail"
+        },
+        "south": {
+          "texture": "#rail"
+        },
+        "up": {
+          "texture": "#rail"
+        },
+        "down": {
+          "texture": "#rail"
+        }
+      }
+    },
+    {
+      "from": [
+        2,
+        3.2,
+        1.0
+      ],
+      "to": [
+        14,
+        5.4,
+        3.0
+      ],
+      "faces": {
+        "north": {
+          "texture": "#roller"
+        },
+        "south": {
+          "texture": "#roller"
+        },
+        "up": {
+          "texture": "#roller"
+        },
+        "down": {
+          "texture": "#roller"
+        }
+      }
+    },
+    {
+      "from": [
+        2,
+        3.2,
+        4.0
+      ],
+      "to": [
+        14,
+        5.4,
+        6.0
+      ],
+      "faces": {
+        "north": {
+          "texture": "#roller"
+        },
+        "south": {
+          "texture": "#roller"
+        },
+        "up": {
+          "texture": "#roller"
+        },
+        "down": {
+          "texture": "#roller"
+        }
+      }
+    },
+    {
+      "from": [
+        2,
+        3.2,
+        7.0
+      ],
+      "to": [
+        14,
+        5.4,
+        9.0
+      ],
+      "faces": {
+        "north": {
+          "texture": "#roller"
+        },
+        "south": {
+          "texture": "#roller"
+        },
+        "up": {
+          "texture": "#roller"
+        },
+        "down": {
+          "texture": "#roller"
+        }
+      }
+    },
+    {
+      "from": [
+        2,
+        3.2,
+        10.0
+      ],
+      "to": [
+        14,
+        5.4,
+        12.0
+      ],
+      "faces": {
+        "north": {
+          "texture": "#roller"
+        },
+        "south": {
+          "texture": "#roller"
+        },
+        "up": {
+          "texture": "#roller"
+        },
+        "down": {
+          "texture": "#roller"
+        }
+      }
+    },
+    {
+      "from": [
+        2,
+        3.2,
+        13.0
+      ],
+      "to": [
+        14,
+        5.4,
+        15.0
+      ],
+      "faces": {
+        "north": {
+          "texture": "#roller"
+        },
+        "south": {
+          "texture": "#roller"
+        },
+        "up": {
+          "texture": "#roller"
+        },
+        "down": {
+          "texture": "#roller"
+        }
+      }
+    }
+  ]
 }

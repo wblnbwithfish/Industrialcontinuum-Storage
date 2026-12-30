@@ -209,11 +209,11 @@ public final class MiStorageBlocks {
     }
 
     private static PalletBlock createPalletBlock() {
-        return new PalletBlock(BlockBehaviour.Properties.of().strength(1.0f), () -> PALLET_ITEM.get());
+        return new PalletBlock(BlockBehaviour.Properties.of().strength(1.0f).noOcclusion(), () -> PALLET_ITEM.get());
     }
 
     private static PalletBlock createCageBlock() {
-        return new PalletBlock(BlockBehaviour.Properties.of().strength(1.0f), () -> CAGE_ITEM.get());
+        return new PalletBlock(BlockBehaviour.Properties.of().strength(1.0f).noOcclusion(), () -> CAGE_ITEM.get());
     }
 
     private static PalletItem createPalletItem(net.minecraft.world.item.Item.Properties props) {

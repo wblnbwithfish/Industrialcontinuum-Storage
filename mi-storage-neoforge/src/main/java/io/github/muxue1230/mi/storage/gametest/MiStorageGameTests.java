@@ -2,6 +2,7 @@ package io.github.muxue1230.mi.storage.gametest;
 
 import io.github.muxue1230.mi.api.MiApi;
 import io.github.muxue1230.mi.api.capability.CapabilitySet;
+import io.github.muxue1230.mi.api.fluid.TemperedFluid;
 import io.github.muxue1230.mi.api.inventory.InventoryApi;
 import io.github.muxue1230.mi.api.inventory.InventoryView;
 import io.github.muxue1230.mi.api.inventory.Reservation;
@@ -65,6 +66,7 @@ public final class MiStorageGameTests {
     /** 记录掉落，用于验证拆除守恒。 */
     static final class RecordingDropSink implements DropSink {
         final List<ItemStack> dropped = new ArrayList<>();
+        final List<TemperedFluid> fluids = new ArrayList<>();
         int fluidCount;
 
         @Override
@@ -80,6 +82,15 @@ public final class MiStorageGameTests {
         @Override
         public void fluid(Fluid fluid, long amount, int temperature) {
             fluidCount++;
+            fluids.add(new TemperedFluid(fluid, amount, temperature));
+        }
+
+        @Override
+        public void fluid(TemperedFluid portion) {
+            if (portion != null && !portion.isEmpty()) {
+                fluidCount++;
+                fluids.add(portion);
+            }
         }
 
         int itemTotal() {
@@ -401,9 +412,14 @@ public final class MiStorageGameTests {
         AtomicBoolean delivered = new AtomicBoolean(false);
         StorageEvent.Listener listener = event -> delivered.set(true);
         api.addListener(listener);
-        api.fire(new StorageEvent(StorageEvent.Kind.STORE, helper.getLevel(),
-                helper.absolutePos(BlockPos.ZERO), stack));
-        helper.assertTrue(delivered.get(), "fire(StorageEvent) 后监听器应被调用");
+        try {
+            api.fire(new StorageEvent(StorageEvent.Kind.STORE, helper.getLevel(),
+                    helper.absolutePos(BlockPos.ZERO), stack));
+            helper.assertTrue(delivered.get(), "fire(StorageEvent) 后监听器应被调用");
+        } finally {
+            helper.assertTrue(api.removeListener(listener), "removeListener 应成功注销已注册监听");
+            helper.assertFalse(api.removeListener(listener), "重复注销同一监听应返回 false");
+        }
         helper.succeed();
     }
 

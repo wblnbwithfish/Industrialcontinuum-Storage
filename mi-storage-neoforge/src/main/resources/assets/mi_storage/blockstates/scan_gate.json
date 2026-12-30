@@ -1,1 +1,7 @@
-{"variants":{"":{"model":"mi_storage:block/scan_gate"}}}
+{
+  "variants": {
+    "": {
+      "model": "mi_storage:block/scan_gate"
+    }
+  }
+}

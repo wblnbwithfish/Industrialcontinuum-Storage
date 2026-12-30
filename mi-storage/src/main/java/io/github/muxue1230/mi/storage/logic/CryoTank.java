@@ -2,6 +2,7 @@ package io.github.muxue1230.mi.storage.logic;
 
 import io.github.muxue1230.mi.api.fluid.TemperedFluid;
 import io.github.muxue1230.mi.api.material.PurityGrade;
+import io.github.muxue1230.mi.api.multiblock.DropSink;
 import io.github.muxue1230.mi.api.port.FluidEndpoint;
 import io.github.muxue1230.mi.api.unit.Temperature;
 import io.github.muxue1230.mi.api.unit.Units;
@@ -194,6 +195,16 @@ public final class CryoTank implements FluidEndpoint {
             resetContents();
         }
         return loss;
+    }
+
+    /** 拆罐时整份移交流体（保留低温、压力与纯度）并清空罐内库存。 */
+    public void dismantle(DropSink sink) {
+        if (sink == null || isEmpty()) {
+            return;
+        }
+        TemperedFluid portion = stored();
+        resetContents();
+        sink.fluid(portion);
     }
 
     private void resetContents() {

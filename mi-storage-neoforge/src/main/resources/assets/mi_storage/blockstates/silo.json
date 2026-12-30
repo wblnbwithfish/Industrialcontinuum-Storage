@@ -1,7 +1,7 @@
 {
-    "variants":  {
-                     "":  {
-                              "model":  "mi_storage:block/silo"
-                          }
-                 }
+  "variants": {
+    "": {
+      "model": "mi_storage:block/silo"
+    }
+  }
 }

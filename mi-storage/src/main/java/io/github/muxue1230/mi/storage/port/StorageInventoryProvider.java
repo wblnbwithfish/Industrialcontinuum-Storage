@@ -42,13 +42,16 @@ public final class StorageInventoryProvider implements InventoryProvider {
         return host == null ? null : new EndpointHandle(host);
     }
 
-    /** 取整库宿主（{@link StorageHost}）；区块未加载 / 方块实体不存在 / 未实现都算没有。 */
+    /** 取整库宿主（{@link StorageHost} 或已成型的 Core 多方块货架成员/控制器）；未加载或未实现都返回 null。 */
     private static StorageHost storageHostAt(ServerLevel level, BlockPos pos) {
         if (level == null || pos == null || !level.isLoaded(pos)) {
             return null;
         }
         BlockEntity be = level.getBlockEntity(pos);
-        return be instanceof StorageHost host ? host : null;
+        if (be instanceof StorageHost host) {
+            return host;
+        }
+        return MultiblockRackLookup.hostAt(level, pos);
     }
 
     /**

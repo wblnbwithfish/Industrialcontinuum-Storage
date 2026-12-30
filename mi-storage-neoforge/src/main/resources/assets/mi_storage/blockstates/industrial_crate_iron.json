@@ -1,7 +1,7 @@
 {
-    "variants":  {
-                     "":  {
-                              "model":  "mi_storage:block/industrial_crate_iron"
-                          }
-                 }
+  "variants": {
+    "": {
+      "model": "mi_storage:block/industrial_crate_iron"
+    }
+  }
 }

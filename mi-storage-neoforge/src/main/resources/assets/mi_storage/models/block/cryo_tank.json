@@ -1,6 +1,8 @@
 {
-    "parent":  "minecraft:block/cube_all",
-    "textures":  {
-                     "all":  "mi_storage:block/cryo_tank"
-                 }
+  "parent": "minecraft:block/cube_bottom_top",
+  "textures": {
+    "top": "mi_storage:block/cryo_tank_top",
+    "bottom": "mi_storage:block/cryo_tank_top",
+    "side": "mi_storage:block/cryo_tank"
+  }
 }

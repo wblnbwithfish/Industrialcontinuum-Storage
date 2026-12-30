@@ -110,13 +110,22 @@ public class AccessPortBlockEntity extends BlockEntity
         }
         InventoryHandle found = null;
         BlockPos foundPos = null;
-        // 货架控制器优先（整托/填托快路径）
+        // 货架控制器优先（整托/填托快路径）；亦支持经 Core StructureApi 从多方块成员反查已成型 RackLogic
         for (Direction side : Direction.values()) {
             BlockPos neighbourPos = worldPosition.relative(side);
             BlockEntity neighbour = serverLevel.getBlockEntity(neighbourPos);
             if (neighbour instanceof RackHost host && host.storage() != null) {
                 found = new RackInventoryHandle(host.storage());
                 foundPos = neighbourPos;
+                break;
+            }
+            var multiblockRack = io.github.muxue1230.mi.storage.port.MultiblockRackLookup.rackLogicAt(
+                    serverLevel, neighbourPos);
+            if (multiblockRack != null && multiblockRack.storage() != null) {
+                found = new RackInventoryHandle(multiblockRack.storage());
+                BlockPos controllerPos = io.github.muxue1230.mi.storage.port.MultiblockRackLookup.controllerPosAt(
+                        serverLevel, neighbourPos);
+                foundPos = controllerPos != null ? controllerPos : neighbourPos;
                 break;
             }
         }

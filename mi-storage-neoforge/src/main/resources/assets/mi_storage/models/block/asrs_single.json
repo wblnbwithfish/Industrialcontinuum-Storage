@@ -1,6 +1,8 @@
 {
-    "parent":  "minecraft:block/cube_all",
-    "textures":  {
-                     "all":  "mi_storage:block/asrs_single"
-                 }
+  "parent": "minecraft:block/cube_bottom_top",
+  "textures": {
+    "top": "mi_storage:block/asrs_single_side",
+    "bottom": "mi_storage:block/asrs_single_side",
+    "side": "mi_storage:block/asrs_single"
+  }
 }

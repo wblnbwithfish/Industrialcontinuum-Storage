@@ -114,22 +114,28 @@ final class LocSupport {
         return pos;
     }
 
-    /** 坐标处的仓储宿主；区块未加载 / 方块实体不存在 / 未实现 {@link RackHost} 都返回 null。 */
+    /** 坐标处的仓储宿主；支持直接 {@link RackHost} 与 Core 多方块货架成员/控制器查询。 */
     static RackHost hostAt(ServerLevel level, BlockPos pos) {
         if (level == null || pos == null || !level.isLoaded(pos)) {
             return null;
         }
         BlockEntity be = level.getBlockEntity(pos);
-        return be instanceof RackHost host ? host : null;
+        if (be instanceof RackHost host) {
+            return host;
+        }
+        return io.github.muxue1230.mi.storage.port.MultiblockRackLookup.hostAt(level, pos);
     }
 
-    /** 坐标处的统一整库宿主；区块未加载 / 方块实体不存在 / 未实现 {@link StorageHost} 都返回 null。 */
+    /** 坐标处的统一整库宿主；支持直接 {@link StorageHost} 与 Core 多方块货架成员/控制器查询。 */
     static StorageHost storageHostAt(ServerLevel level, BlockPos pos) {
         if (level == null || pos == null || !level.isLoaded(pos)) {
             return null;
         }
         BlockEntity be = level.getBlockEntity(pos);
-        return be instanceof StorageHost host ? host : null;
+        if (be instanceof StorageHost host) {
+            return host;
+        }
+        return io.github.muxue1230.mi.storage.port.MultiblockRackLookup.hostAt(level, pos);
     }
 
     /** 坐标处是否是可被 LOC_* 访问的存储：整库宿主（含货架）/ 原版容器（如工业箱）。 */

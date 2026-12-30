@@ -1,6 +1,3 @@
 {
-    "parent":  "minecraft:block/cube_all",
-    "textures":  {
-                     "all":  "mi_storage:block/vibrator"
-                 }
+  "parent": "mi_storage:block/vibrator_off"
 }

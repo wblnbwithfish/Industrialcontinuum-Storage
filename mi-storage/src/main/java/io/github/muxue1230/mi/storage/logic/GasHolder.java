@@ -2,6 +2,7 @@ package io.github.muxue1230.mi.storage.logic;
 
 import io.github.muxue1230.mi.api.fluid.TemperedFluid;
 import io.github.muxue1230.mi.api.material.PurityGrade;
+import io.github.muxue1230.mi.api.multiblock.DropSink;
 import io.github.muxue1230.mi.api.port.FluidEndpoint;
 import io.github.muxue1230.mi.api.unit.Temperature;
 import io.github.muxue1230.mi.api.unit.Units;
@@ -170,6 +171,19 @@ public final class GasHolder implements FluidEndpoint {
             }
         }
         return out;
+    }
+
+    /** 拆罐时整份移交气体（保留温度、恒压设定与纯度）并清空柜内库存。 */
+    public void dismantle(DropSink sink) {
+        if (sink == null || isEmpty()) {
+            return;
+        }
+        TemperedFluid portion = stored();
+        fluid = Fluids.EMPTY;
+        amount = 0;
+        temperature = Temperature.AMBIENT;
+        purity = TemperedFluid.DEFAULT_PURITY;
+        sink.fluid(portion);
     }
 
     // ---------------- 存读档 ----------------

@@ -1,7 +1,7 @@
 {
-    "variants":  {
-                     "":  {
-                              "model":  "mi_storage:block/rack_bay"
-                          }
-                 }
+  "variants": {
+    "": {
+      "model": "mi_storage:block/rack_bay"
+    }
+  }
 }

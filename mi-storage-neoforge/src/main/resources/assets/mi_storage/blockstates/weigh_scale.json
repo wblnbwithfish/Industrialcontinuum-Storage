@@ -1,1 +1,7 @@
-{"variants":{"":{"model":"mi_storage:block/weigh_scale"}}}
+{
+  "variants": {
+    "": {
+      "model": "mi_storage:block/weigh_scale"
+    }
+  }
+}

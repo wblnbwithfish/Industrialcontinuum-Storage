@@ -1,6 +1,8 @@
 {
-    "parent":  "minecraft:block/cube_all",
-    "textures":  {
-                     "all":  "mi_storage:block/atm_tank"
-                 }
+  "parent": "minecraft:block/cube_bottom_top",
+  "textures": {
+    "top": "mi_storage:block/silo_top",
+    "bottom": "mi_storage:block/access_port",
+    "side": "mi_storage:block/atm_tank"
+  }
 }

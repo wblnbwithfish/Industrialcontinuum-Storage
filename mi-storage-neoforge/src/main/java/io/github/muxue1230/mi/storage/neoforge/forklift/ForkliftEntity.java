@@ -334,8 +334,9 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
         if (this.level().isClientSide) {
             return;
         }
-        // 被驾驶时沿乘客朝向前进
+        // 被驾驶时沿乘客朝向前进并同步车头朝向
         if (getFirstPassenger() instanceof LivingEntity rider) {
+            this.setYRot(rider.getYRot());
             Vec3 forward = Vec3.directionFromRotation(0.0F, rider.getYRot()).scale(RIDE_SPEED);
             this.setDeltaMovement(forward);
             this.move(net.minecraft.world.entity.MoverType.SELF, this.getDeltaMovement());

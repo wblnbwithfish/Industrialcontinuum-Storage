@@ -1,14 +1,18 @@
 package io.github.muxue1230.mi.storage.neoforge.client;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.math.Axis;
 import io.github.muxue1230.mi.storage.neoforge.forklift.ForkliftEntity;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.resources.ResourceLocation;
 
 /**
- * 叉车渲染器：用占位贴图贴一个长方体（真模型留待美术 pass，但至少世界里看得见）。
+ * 托盘叉车 3D 多部件渲染器：随实体朝向旋转（+Z 为车头货叉方向），包含：
+ * 四轮 + 底盘 + 工业黄配重车身 + 后部黄黑警示杠 + 驾驶座 + 四柱防滚护顶架 + 警示顶灯 + 双立柱门架 + 双钢货叉。
  */
 public class ForkliftRenderer extends EntityRenderer<ForkliftEntity> {
     private static final ResourceLocation TEX =
@@ -16,14 +20,62 @@ public class ForkliftRenderer extends EntityRenderer<ForkliftEntity> {
 
     public ForkliftRenderer(EntityRendererProvider.Context context) {
         super(context);
+        this.shadowRadius = 0.65F;
     }
 
     @Override
     public void render(ForkliftEntity entity, float entityYaw, float partialTick, PoseStack poseStack,
                        MultiBufferSource buffer, int packedLight) {
-        float halfWidth = Math.max(0.2F, entity.getBbWidth() * 0.5F);
-        float height = Math.max(0.2F, entity.getBbHeight());
-        PlaceholderBoxRenderer.render(poseStack, buffer, packedLight, TEX, halfWidth, height, halfWidth * 1.4F);
+        poseStack.pushPose();
+        // Minecraft yRot=0 面向 +Z，绕 Y 轴旋 -entityYaw 后本地 +Z 与运动方向一致
+        poseStack.mulPose(Axis.YP.rotationDegrees(-entityYaw));
+
+        VertexConsumer vc = buffer.getBuffer(RenderType.entityCutoutNoCull(TEX));
+        PoseStack.Pose pose = poseStack.last();
+
+        // 1. 四个橡胶车轮（tile 3,0）
+        PlaceholderBoxRenderer.part(vc, pose, packedLight, -0.50F, 0.00F, 0.20F, -0.34F, 0.28F, 0.48F, 3, 0);
+        PlaceholderBoxRenderer.part(vc, pose, packedLight,  0.34F, 0.00F, 0.20F,  0.50F, 0.28F, 0.48F, 3, 0);
+        PlaceholderBoxRenderer.part(vc, pose, packedLight, -0.48F, 0.00F, -0.52F, -0.34F, 0.24F, -0.26F, 3, 0);
+        PlaceholderBoxRenderer.part(vc, pose, packedLight,  0.34F, 0.00F, -0.52F,  0.48F, 0.24F, -0.26F, 3, 0);
+
+        // 2. 深钢底盘与车轴（tile 3,1）
+        PlaceholderBoxRenderer.part(vc, pose, packedLight, -0.38F, 0.12F, -0.56F, 0.38F, 0.26F, 0.48F, 3, 1);
+
+        // 3. 工业黄主车身与后配重块（tile 0,0）
+        PlaceholderBoxRenderer.part(vc, pose, packedLight, -0.44F, 0.26F, -0.62F, 0.44F, 0.66F, 0.44F, 0, 0);
+        // 后配重加高块
+        PlaceholderBoxRenderer.part(vc, pose, packedLight, -0.42F, 0.66F, -0.64F, 0.42F, 0.80F, -0.26F, 0, 0);
+        // 后部黄黑警示防撞杠（tile 1,0）
+        PlaceholderBoxRenderer.part(vc, pose, packedLight, -0.45F, 0.24F, -0.68F, 0.45F, 0.44F, -0.62F, 1, 0);
+
+        // 4. 驾驶座与方向盘控制台（tile 2,1）
+        PlaceholderBoxRenderer.part(vc, pose, packedLight, -0.22F, 0.66F, -0.24F, 0.22F, 0.78F, 0.08F, 2, 1);
+        PlaceholderBoxRenderer.part(vc, pose, packedLight, -0.22F, 0.78F, -0.26F, 0.22F, 1.02F, -0.18F, 2, 1);
+        PlaceholderBoxRenderer.part(vc, pose, packedLight, -0.12F, 0.66F, 0.22F, 0.12F, 0.96F, 0.36F, 2, 1);
+
+        // 5. 四柱防滚护顶架 ROPS（tile 0,1）
+        PlaceholderBoxRenderer.part(vc, pose, packedLight, -0.40F, 0.66F, -0.56F, -0.34F, 1.42F, -0.50F, 0, 1);
+        PlaceholderBoxRenderer.part(vc, pose, packedLight,  0.34F, 0.66F, -0.56F,  0.40F, 1.42F, -0.50F, 0, 1);
+        PlaceholderBoxRenderer.part(vc, pose, packedLight, -0.40F, 0.66F,  0.32F, -0.34F, 1.42F,  0.38F, 0, 1);
+        PlaceholderBoxRenderer.part(vc, pose, packedLight,  0.34F, 0.66F,  0.32F,  0.40F, 1.42F,  0.38F, 0, 1);
+        // 顶棚框
+        PlaceholderBoxRenderer.part(vc, pose, packedLight, -0.42F, 1.42F, -0.58F,  0.42F, 1.48F,  0.40F, 0, 1);
+        // 顶棚琥珀警示灯（tile 1,1）
+        PlaceholderBoxRenderer.part(vc, pose, packedLight, -0.08F, 1.48F, -0.48F,  0.08F, 1.60F, -0.32F, 1, 1);
+
+        // 6. 前置双立柱钢质门架 + 货叉架 + 双货叉（tile 2,0）
+        PlaceholderBoxRenderer.part(vc, pose, packedLight, -0.32F, 0.14F, 0.48F, -0.22F, 1.56F, 0.58F, 2, 0);
+        PlaceholderBoxRenderer.part(vc, pose, packedLight,  0.22F, 0.14F, 0.48F,  0.32F, 1.56F, 0.58F, 2, 0);
+        // 门架横梁
+        PlaceholderBoxRenderer.part(vc, pose, packedLight, -0.32F, 1.46F, 0.48F,  0.32F, 1.56F, 0.58F, 2, 0);
+        PlaceholderBoxRenderer.part(vc, pose, packedLight, -0.36F, 0.16F, 0.56F,  0.36F, 0.46F, 0.62F, 2, 0);
+        // 两根前伸钢质货叉
+        PlaceholderBoxRenderer.part(vc, pose, packedLight, -0.30F, 0.08F, 0.60F, -0.18F, 0.14F, 1.24F, 2, 0);
+        PlaceholderBoxRenderer.part(vc, pose, packedLight,  0.18F, 0.08F, 0.60F,  0.30F, 0.14F, 1.24F, 2, 0);
+
+        poseStack.popPose();
+        super.render(entity, entityYaw, partialTick, poseStack, buffer, packedLight);
     }
 
     @Override

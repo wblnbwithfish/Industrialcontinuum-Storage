@@ -1,8 +1,10 @@
 package io.github.muxue1230.mi.storage.neoforge.scan;
 
+import io.github.muxue1230.mi.api.MiApi;
 import io.github.muxue1230.mi.api.control.ControlPoint;
 import io.github.muxue1230.mi.api.machine.DataPointProvider;
 import io.github.muxue1230.mi.api.machine.DataPointSink;
+import io.github.muxue1230.mi.api.plc.PlcEvent;
 import io.github.muxue1230.mi.api.port.ItemEndpoint;
 import io.github.muxue1230.mi.storage.data.PalletRecord;
 import io.github.muxue1230.mi.storage.data.PalletRegistry;
@@ -35,6 +37,8 @@ import java.util.function.Predicate;
  */
 public class ScanGateBlockEntity extends BlockEntity implements ItemEndpoint, DataPointProvider, ControlPoint {
     public static final int PULSE_TICKS = 4;
+    /** PLC 自定义设备事件码：扫描门命中过滤规则（避开保留的 1=入库 / 2=出库）。 */
+    public static final int EVENT_SCAN_MATCH = 10;
 
     private static final String TAG_UNIT = "unit";
     private static final String TAG_FILTER = "filter";
@@ -154,9 +158,15 @@ public class ScanGateBlockEntity extends BlockEntity implements ItemEndpoint, Da
         }
         if (!simulate) {
             unit = stack.copyWithCount(1);
-            // 边沿触发：新到达且命中才拉高脉冲
-            if (matchesFilter(record())) {
+            // 边沿触发：新到达且命中才拉高脉冲并推送 PLC 设备事件
+            PalletRecord rec = record();
+            if (matchesFilter(rec)) {
                 pulseTicks = PULSE_TICKS;
+                if (getLevel() instanceof ServerLevel serverLevel && MiApi.plc() != null) {
+                    int itemId = BuiltInRegistries.ITEM.getId(rec.item());
+                    MiApi.plc().postEvent(new PlcEvent(serverLevel, worldPosition,
+                            EVENT_SCAN_MATCH, rec.count(), Math.max(0, itemId)));
+                }
             }
             setChanged();
         }

@@ -1,10 +1,10 @@
 {
-    "variants":  {
-                     "input=true":  {
-                                        "model":  "mi_storage:block/access_port"
-                                    },
-                     "input=false":  {
-                                         "model":  "mi_storage:block/access_port"
-                                     }
-                 }
+  "variants": {
+    "input=true": {
+      "model": "mi_storage:block/access_port_in"
+    },
+    "input=false": {
+      "model": "mi_storage:block/access_port_out"
+    }
+  }
 }

@@ -1,6 +1,8 @@
 {
-    "parent":  "minecraft:block/cube_all",
-    "textures":  {
-                     "all":  "mi_storage:block/guide_marker"
-                 }
+  "parent": "minecraft:block/cube_bottom_top",
+  "textures": {
+    "top": "mi_storage:block/guide_marker",
+    "bottom": "mi_storage:block/guide_marker_side",
+    "side": "mi_storage:block/guide_marker_side"
+  }
 }

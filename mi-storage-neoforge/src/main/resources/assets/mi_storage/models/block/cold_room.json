@@ -1,6 +1,8 @@
 {
-    "parent":  "minecraft:block/cube_all",
-    "textures":  {
-                     "all":  "mi_storage:block/cold_room"
-                 }
+  "parent": "minecraft:block/cube_bottom_top",
+  "textures": {
+    "top": "mi_storage:block/cold_panel",
+    "bottom": "mi_storage:block/cold_panel",
+    "side": "mi_storage:block/cold_room"
+  }
 }
