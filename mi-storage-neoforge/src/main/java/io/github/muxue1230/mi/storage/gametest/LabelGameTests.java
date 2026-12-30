@@ -81,7 +81,7 @@ public final class LabelGameTests {
         helper.assertValueEqual("RACK-1", rack.label(), "写入货架控制器标签");
 
         // 托盘方块：更新登记簿记录标签，不动物品/数量
-        BlockPos palletRel = new BlockPos(6, 1, 2);
+        BlockPos palletRel = new BlockPos(2, 1, 4);
         helper.setBlock(palletRel, MiStorageBlocks.PALLET.get().defaultBlockState());
         helper.assertTrue(level.getBlockEntity(helper.absolutePos(palletRel)) instanceof PalletBlockEntity,
                 "托盘方块实体应存在");
@@ -97,7 +97,7 @@ public final class LabelGameTests {
         helper.assertTrue(record.item() == Items.IRON_INGOT, "贴标签不改物品种类");
 
         // 物料笼：贴标签不得丢掉承载容器/容量（否则后续取回会退化成托盘）
-        BlockPos cageRel = new BlockPos(6, 1, 4);
+        BlockPos cageRel = new BlockPos(4, 1, 4);
         helper.setBlock(cageRel, MiStorageBlocks.CAGE.get().defaultBlockState());
         PalletBlockEntity cageBe = (PalletBlockEntity) level.getBlockEntity(helper.absolutePos(cageRel));
         UUID cageId = PalletRegistry.get(level).create(Items.GOLD_INGOT, 864, null,
@@ -161,6 +161,7 @@ public final class LabelGameTests {
         };
         gate.writeDataPoints(sink);
         helper.assertValueEqual("ZONE-COLD", labelPoint.toString(), "数据点 label 应为托盘标签");
+        gate.extract(s -> true, 1, false);
         helper.succeed();
     }
 }

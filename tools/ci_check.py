@@ -29,7 +29,8 @@ RES_ROOT = ROOT / "mi-storage-neoforge" / "src" / "main" / "resources"
 ASSETS_ROOT = RES_ROOT / "assets" / "mi_storage"
 DATA_ROOT = RES_ROOT / "data" / "mi_storage"
 MINECRAFT_TAGS_ROOT = RES_ROOT / "data" / "minecraft" / "tags" / "block" / "mineable"
-GAMETEST_DIR = ROOT / "mi-storage-neoforge" / "src" / "main" / "java" / "io" / "github" / "muxue1230" / "mi" / "storage" / "gametest"
+# 全部 NeoForge 源码目录（用于扫描全仓 @GameTest，不局限于 gametest/ 子目录）
+NEOFORGE_JAVA_DIR = ROOT / "mi-storage-neoforge" / "src" / "main" / "java"
 UNIT_TEST_DIR = ROOT / "mi-storage" / "src" / "test" / "java"
 
 # 托盘与物料笼走自定义 BlockEntity 掉落语义，不走方块自身战利品表
@@ -131,8 +132,11 @@ def check_python_tools(errors: list[str]) -> None:
             errors.append(f"[python] 语法错误 {py_file.relative_to(ROOT)}: {exc}")
 
 
-def _extract_registered_ids() -> tuple[set[str], set[str], set[str]]:
-    """从 MiStorageBlocks.java 与 MiStorageEntities.java 解析全部注册的方块/独立物品/实体 id。"""
+def _extract_registered_ids() -> tuple[set[str], set[str], set[str], dict[str, str], set[str]]:
+    """从 MiStorageBlocks.java 与 MiStorageEntities.java 解析全部注册的方块/物品/实体 id。
+
+    返回：(blocks, standalone_items, entities, block_const_to_id, registered_items)
+    """
     blocks_src = (
         ROOT / "mi-storage-neoforge" / "src" / "main" / "java"
         / "io" / "github" / "muxue1230" / "mi" / "storage" / "neoforge" / "MiStorageBlocks.java"
@@ -142,23 +146,66 @@ def _extract_registered_ids() -> tuple[set[str], set[str], set[str]]:
         / "io" / "github" / "muxue1230" / "mi" / "storage" / "neoforge" / "MiStorageEntities.java"
     ).read_text(encoding="utf-8")
 
+    block_const_to_id: dict[str, str] = {}
+    for const, bid in re.findall(
+        r'public\s+static\s+final\s+DeferredBlock<[^>]+>\s+([A-Z0-9_]+)\s*=\s*'
+        r'(?:BLOCKS\.register|registerCrate)\(\s*"([a-z0-9_]+)"',
+        blocks_src,
+        re.S,
+    ):
+        block_const_to_id[const] = bid
+
     blocks = set(re.findall(r'BLOCKS\.register\(\s*"([a-z0-9_]+)"', blocks_src))
-    blocks |= set(re.findall(r'registerCrate\(\s*"([a-z0-9_]+)"', blocks_src))
+    crate_blocks = set(re.findall(r'registerCrate\(\s*"([a-z0-9_]+)"', blocks_src))
+    blocks |= crate_blocks
 
-    explicit_items = set(re.findall(r'ITEMS\.register(?:Item)?\(\s*"([a-z0-9_]+)"', blocks_src))
-    standalone_items = explicit_items - blocks
+    registered_items: set[str] = set()
+    if "ITEMS.registerSimpleBlockItem(block)" in blocks_src:
+        registered_items |= crate_blocks
+    for const in re.findall(r'ITEMS\.registerSimpleBlockItem\(\s*([A-Z0-9_]+)\s*\)', blocks_src):
+        if const in block_const_to_id:
+            registered_items.add(block_const_to_id[const])
+    registered_items |= set(re.findall(r'ITEMS\.register(?:Item)?\(\s*"([a-z0-9_]+)"', blocks_src))
 
+    standalone_items = registered_items - blocks
     entities = set(re.findall(r'ENTITIES\.register\(\s*"([a-z0-9_]+)"', entities_src))
-    return blocks, standalone_items, entities
+    return blocks, standalone_items, entities, block_const_to_id, registered_items
 
 
-def _check_model_refs(model_path: Path, data: dict, errors: list[str]) -> None:
+def _resolve_model_textures(model_path: Path, parsed_json: dict[Path, object]) -> dict[str, str]:
+    """沿着 mi_storage: parent 链合并 textures 定义。"""
+    merged: dict[str, str] = {}
+    visited: set[Path] = set()
+    cur: Path | None = model_path
+    chain: list[dict] = []
+    while cur is not None and cur not in visited:
+        visited.add(cur)
+        data = parsed_json.get(cur)
+        if not isinstance(data, dict):
+            break
+        chain.append(data)
+        parent = data.get("parent")
+        if isinstance(parent, str) and parent.startswith("mi_storage:"):
+            cur = ASSETS_ROOT / "models" / f"{parent.split(':', 1)[1]}.json"
+        else:
+            cur = None
+    for data in reversed(chain):
+        textures = data.get("textures")
+        if isinstance(textures, dict):
+            for k, v in textures.items():
+                if isinstance(v, str):
+                    merged[k] = v
+    return merged
+
+
+def _check_model_refs(model_path: Path, data: dict, parsed_json: dict[Path, object], errors: list[str]) -> None:
     rel = model_path.relative_to(ROOT)
     parent = data.get("parent")
     if isinstance(parent, str) and parent.startswith("mi_storage:"):
         target = ASSETS_ROOT / "models" / f"{parent.split(':', 1)[1]}.json"
         if not target.exists():
             errors.append(f"[asset] 模型父级缺失: {rel} -> {parent}")
+
     textures = data.get("textures")
     if isinstance(textures, dict):
         for tex_key, tex_val in textures.items():
@@ -166,6 +213,42 @@ def _check_model_refs(model_path: Path, data: dict, errors: list[str]) -> None:
                 tex_file = ASSETS_ROOT / "textures" / f"{tex_val.split(':', 1)[1]}.png"
                 if not tex_file.exists():
                     errors.append(f"[asset] 贴图缺失: {rel} ({tex_key}) -> {tex_val}")
+
+    resolved_textures = _resolve_model_textures(model_path, parsed_json)
+
+    if parent == "minecraft:block/cube_all":
+        if "all" not in resolved_textures:
+            errors.append(f"[asset] cube_all 模型缺少 textures.all: {rel}")
+    elif parent == "minecraft:block/cube_bottom_top":
+        for req_key in ("top", "bottom", "side"):
+            if req_key not in resolved_textures:
+                errors.append(f"[asset] cube_bottom_top 模型缺少 textures.{req_key}: {rel}")
+    elif parent == "minecraft:item/generated":
+        if "layer0" not in resolved_textures:
+            errors.append(f"[asset] item/generated 模型缺少 textures.layer0: {rel}")
+
+    elements = data.get("elements")
+    if isinstance(elements, list):
+        for idx, element in enumerate(elements):
+            if not isinstance(element, dict):
+                continue
+            faces = element.get("faces")
+            if not isinstance(faces, dict):
+                continue
+            for face_name, face_data in faces.items():
+                if not isinstance(face_data, dict):
+                    continue
+                tex_ref = face_data.get("texture")
+                if not isinstance(tex_ref, str) or not tex_ref:
+                    errors.append(f"[asset] 模型元素缺少 face texture: {rel} element[{idx}].{face_name}")
+                elif tex_ref.startswith("#"):
+                    key = tex_ref[1:]
+                    if key not in resolved_textures:
+                        errors.append(f"[asset] 模型元素贴图引用未定义: {rel} element[{idx}].{face_name} -> {tex_ref}")
+                elif tex_ref.startswith("mi_storage:"):
+                    tex_file = ASSETS_ROOT / "textures" / f"{tex_ref.split(':', 1)[1]}.png"
+                    if not tex_file.exists():
+                        errors.append(f"[asset] 模型元素直接贴图缺失: {rel} element[{idx}].{face_name} -> {tex_ref}")
 
 
 def _collect_blockstate_models(obj: object, out: list[str]) -> None:
@@ -217,7 +300,7 @@ def check_resources_and_assets(errors: list[str]) -> None:
     for model_file in sorted(models_dir.rglob("*.json")):
         data = parsed_json.get(model_file)
         if isinstance(data, dict):
-            _check_model_refs(model_file, data, errors)
+            _check_model_refs(model_file, data, parsed_json, errors)
 
     # 4. 中英文语言文件键集合一致且无空值
     en_path = ASSETS_ROOT / "lang" / "en_us.json"
@@ -236,11 +319,27 @@ def check_resources_and_assets(errors: list[str]) -> None:
             if not isinstance(v, str) or not v.strip():
                 errors.append(f"[lang] {lang_name} 键值为空: {k}")
 
-    # 5. 已注册方块 / 独立物品 / 实体资产完整性
-    blocks, standalone_items, entities = _extract_registered_ids()
+    # 5. 已注册方块 / 独立物品 / 实体 / 方块实体注册完整性与资产完整性
+    blocks, standalone_items, entities, block_const_to_id, registered_items = _extract_registered_ids()
     if not blocks:
         errors.append("[registry] 未能从 MiStorageBlocks.java 解析到任何方块")
         return
+
+    for bid in sorted(blocks - registered_items):
+        errors.append(f"[registry] 方块 mi_storage:{bid} 未在 MiStorageBlocks.ITEMS 注册对应方块物品")
+
+    be_src = (
+        ROOT / "mi-storage-neoforge" / "src" / "main" / "java"
+        / "io" / "github" / "muxue1230" / "mi" / "storage" / "neoforge" / "MiStorageBlockEntities.java"
+    ).read_text(encoding="utf-8")
+    be_ids = re.findall(r'BLOCK_ENTITIES\.register\(\s*"([a-z0-9_]+)"', be_src)
+    if not be_ids:
+        errors.append("[registry] 未能从 MiStorageBlockEntities.java 解析到任何方块实体")
+    if len(be_ids) != len(set(be_ids)):
+        errors.append("[registry] MiStorageBlockEntities.java 存在重复注册 ID")
+    for block_const in re.findall(r'MiStorageBlocks\.([A-Z0-9_]+)\.get\(\)', be_src):
+        if block_const not in block_const_to_id:
+            errors.append(f"[registry] MiStorageBlockEntities 引用了未知方块常量 MiStorageBlocks.{block_const}")
 
     mineable_blocks: set[str] = set()
     for tag_name in ("pickaxe.json", "axe.json", "shovel.json", "hoe.json"):
@@ -264,6 +363,18 @@ def check_resources_and_assets(errors: list[str]) -> None:
             loot = DATA_ROOT / "loot_table" / "blocks" / f"{bid}.json"
             if not loot.exists():
                 errors.append(f"[block] 缺少战利品表: {loot.relative_to(ROOT)}")
+            else:
+                loot_data = parsed_json.get(loot)
+                expected_drop = f"mi_storage:{bid}"
+                dropped_items: set[str] = set()
+                if isinstance(loot_data, dict):
+                    for pool in loot_data.get("pools", []):
+                        if isinstance(pool, dict):
+                            for entry in pool.get("entries", []):
+                                if isinstance(entry, dict) and isinstance(entry.get("name"), str):
+                                    dropped_items.add(entry["name"])
+                if expected_drop not in dropped_items:
+                    errors.append(f"[loot] 战利品表 {loot.relative_to(ROOT)} 未配置掉落 {expected_drop}")
         if bid not in mineable_blocks:
             errors.append(f"[block] 未加入任何 mineable 挖掘标签: mi_storage:{bid}")
 
@@ -282,6 +393,74 @@ def check_resources_and_assets(errors: list[str]) -> None:
         if not tex.exists():
             errors.append(f"[entity] 缺少实体贴图: {tex.relative_to(ROOT)}")
 
+    # 6. 结构 JSON (data/mi_storage/mi/structure/*.json) 方块 ID 校验
+    structure_dir = DATA_ROOT / "mi" / "structure"
+    structure_files = sorted(structure_dir.glob("*.json")) if structure_dir.is_dir() else []
+    if not structure_files:
+        errors.append("[structure] 未找到任何结构 JSON")
+    valid_id_re = re.compile(r"^[a-z0-9_]+:[a-z0-9_/]+$")
+    for sf in structure_files:
+        sdata = parsed_json.get(sf)
+        srel = sf.relative_to(ROOT)
+        if not isinstance(sdata, dict):
+            continue
+        ctrl = sdata.get("controller")
+        if not isinstance(ctrl, str) or not valid_id_re.match(ctrl):
+            errors.append(f"[structure] {srel} controller 无效: {ctrl!r}")
+        elif ctrl.startswith("mi_storage:") and ctrl.split(":", 1)[1] not in blocks:
+            errors.append(f"[structure] {srel} controller 引用未注册方块: {ctrl}")
+        keys = sdata.get("keys")
+        if not isinstance(keys, dict) or not keys:
+            errors.append(f"[structure] {srel} 缺少 keys 映射")
+        else:
+            for ksym, kval in keys.items():
+                vals = kval if isinstance(kval, list) else [kval]
+                for v in vals:
+                    if not isinstance(v, str) or not valid_id_re.match(v):
+                        errors.append(f"[structure] {srel} keys[{ksym!r}] 方块 ID 无效: {v!r}")
+                    elif v.startswith("mi_storage:") and v.split(":", 1)[1] not in blocks:
+                        errors.append(f"[structure] {srel} keys[{ksym!r}] 引用未注册方块: {v}")
+            allowed_syms = set(keys.keys()) | {"@", " "}
+            for section_name in ("head", "tail"):
+                for layer in sdata.get(section_name, []):
+                    for row in layer:
+                        for row_str in (row if isinstance(row, list) else [row]):
+                            if isinstance(row_str, str):
+                                for ch in row_str:
+                                    if ch not in allowed_syms:
+                                        errors.append(f"[structure] {srel} {section_name} 含未定义符号 {ch!r}")
+            for seg in sdata.get("segments", []):
+                if isinstance(seg, dict):
+                    for layer in seg.get("layers", []):
+                        for row in layer:
+                            for row_str in (row if isinstance(row, list) else [row]):
+                                if isinstance(row_str, str):
+                                    for ch in row_str:
+                                        if ch not in allowed_syms:
+                                            errors.append(f"[structure] {srel} segment 含未定义符号 {ch!r}")
+
+    # 7. 研究 JSON (data/mi_storage/mi/research/*.json) 图标与解锁条目校验
+    research_dir = DATA_ROOT / "mi" / "research"
+    research_files = sorted(research_dir.glob("*.json")) if research_dir.is_dir() else []
+    if not research_files:
+        errors.append("[research] 未找到任何研究 JSON")
+    all_registered_items = blocks | registered_items
+    for rf in research_files:
+        rdata = parsed_json.get(rf)
+        rrel = rf.relative_to(ROOT)
+        if not isinstance(rdata, dict):
+            continue
+        icon = rdata.get("icon")
+        if not isinstance(icon, str) or not icon.startswith("mi_storage:") or icon.split(":", 1)[1] not in all_registered_items:
+            errors.append(f"[research] {rrel} icon 未指向已注册 mi_storage 物品/方块: {icon!r}")
+        unlocks = rdata.get("unlocks")
+        if not isinstance(unlocks, list) or not unlocks:
+            errors.append(f"[research] {rrel} unlocks 为空")
+        else:
+            for u in unlocks:
+                if not isinstance(u, str) or not u.startswith("mi_storage:") or u.split(":", 1)[1] not in all_registered_items:
+                    errors.append(f"[research] {rrel} unlocks 引用未注册 mi_storage 物品/方块: {u!r}")
+
 
 def run_static_checks() -> int:
     errors: list[str] = []
@@ -296,7 +475,7 @@ def run_static_checks() -> int:
             print(f"  - {err}")
         return 1
 
-    blocks, standalone_items, entities = _extract_registered_ids()
+    blocks, standalone_items, entities, _, _ = _extract_registered_ids()
     print(
         f"静态检查通过: balance/配置/生成JSON一致, 架构边界干净, "
         f"{len(blocks)} 方块 + {len(standalone_items)} 独立物品 + {len(entities)} 实体资产与双语完整"
@@ -310,10 +489,10 @@ def check_unit_reports(reports_dir: Path) -> int:
         print(f"单元测试报告目录不存在: {reports_dir}")
         return 1
 
-    # 统计源码中的 *Test.java 与 @Test 注解数
+    # 统计源码中所有含 @Test/@ParameterizedTest/@RepeatedTest 注解的 .java 文件（不限文件名后缀）
     expected_classes: set[str] = set()
     annotated_tests = 0
-    for test_file in sorted(UNIT_TEST_DIR.rglob("*Test.java")):
+    for test_file in sorted(UNIT_TEST_DIR.rglob("*.java")):
         text = test_file.read_text(encoding="utf-8")
         count = len(re.findall(r"@(?:Test|ParameterizedTest|RepeatedTest)\b", text))
         if count > 0:
@@ -402,14 +581,49 @@ def check_jar(jar_arg: Path) -> int:
             "io/github/muxue1230/mi/storage/MiStorage.class",
             "io/github/muxue1230/mi/storage/logic/RackLogic.class",
             "io/github/muxue1230/mi/storage/neoforge/MiStorageNeoForge.class",
+            "io/github/muxue1230/mi/storage/neoforge/MiStorageBlocks.class",
+            "io/github/muxue1230/mi/storage/neoforge/MiStorageBlockEntities.class",
+            "io/github/muxue1230/mi/storage/neoforge/MiStorageMenus.class",
+            "io/github/muxue1230/mi/storage/neoforge/MiStorageCreativeTab.class",
+            "io/github/muxue1230/mi/storage/neoforge/MiStorageDataComponents.class",
+            "io/github/muxue1230/mi/storage/neoforge/MiStorageEntities.class",
             "io/github/muxue1230/mi/storage/neoforge/client/MiStorageClient.class",
             "assets/mi_storage/lang/en_us.json",
             "assets/mi_storage/lang/zh_cn.json",
-            "data/mi_storage/mi/structure/pallet_rack.json",
+            "data/minecraft/tags/block/mineable/pickaxe.json",
+            "data/minecraft/tags/block/mineable/axe.json",
         ]
+        blocks, standalone_items, entities, _, _ = _extract_registered_ids()
+        for bid in sorted(blocks):
+            required_entries.append(f"assets/mi_storage/blockstates/{bid}.json")
+            required_entries.append(f"assets/mi_storage/models/block/{bid}.json")
+            required_entries.append(f"assets/mi_storage/models/item/{bid}.json")
+            if bid not in CUSTOM_DROP_BLOCKS:
+                required_entries.append(f"data/mi_storage/loot_table/blocks/{bid}.json")
+        for iid in sorted(standalone_items):
+            required_entries.append(f"assets/mi_storage/models/item/{iid}.json")
+        for eid in sorted(entities):
+            required_entries.append(f"assets/mi_storage/textures/entity/{eid}.png")
+        for rf in sorted((DATA_ROOT / "mi" / "research").glob("*.json")):
+            required_entries.append(f"data/mi_storage/mi/research/{rf.name}")
+        for sf in sorted((DATA_ROOT / "mi" / "structure").glob("*.json")):
+            required_entries.append(f"data/mi_storage/mi/structure/{sf.name}")
+
         for entry in required_entries:
             if entry not in names:
                 errors.append(f"发布 JAR 缺少必要条目: {entry}")
+
+        # 校验证书 JAR 内的 mineable 标签覆盖全部注册方块
+        jar_mineable: set[str] = set()
+        for tag_name in ("pickaxe.json", "axe.json"):
+            tag_entry = f"data/minecraft/tags/block/mineable/{tag_name}"
+            if tag_entry in names:
+                tag_obj = json.loads(zf.read(tag_entry).decode("utf-8"))
+                for v in tag_obj.get("values", []):
+                    if isinstance(v, str) and v.startswith("mi_storage:"):
+                        jar_mineable.add(v.split(":", 1)[1])
+        for bid in sorted(blocks - jar_mineable):
+            errors.append(f"发布 JAR mineable 标签缺少方块: mi_storage:{bid}")
 
         # 3. 禁止把 GameTest 类、测试结构模板或 Core 实现类打进发布 JAR
         forbidden_prefixes = (
@@ -442,7 +656,7 @@ def check_gametest_log(log_path: Path) -> int:
         return 1
 
     expected_tests = 0
-    for java_file in sorted(GAMETEST_DIR.rglob("*.java")):
+    for java_file in sorted(NEOFORGE_JAVA_DIR.rglob("*.java")):
         text = java_file.read_text(encoding="utf-8")
         expected_tests += len(re.findall(r"@GameTest\b", text))
 
@@ -466,12 +680,16 @@ def check_gametest_log(log_path: Path) -> int:
         if passed != expected_tests:
             errors.append(f"GameTest 通过数 ({passed}) 与源码 @GameTest 数 ({expected_tests}) 不一致（可能有未注册或漏跑）")
 
-    # 检查是否存在 mi_storage 相关的 ERROR / FATAL 或资源/配方加载失败
+    # 检查是否存在 mi_storage 相关的 ERROR / FATAL、异常堆栈或模型/贴图/blockstate/数据加载失败
     bad_patterns = [
         re.compile(r"\[(ERROR|FATAL)\].*mi_storage", re.I),
         re.compile(r"Couldn't parse.*mi_storage", re.I),
         re.compile(r"Failed to load.*mi_storage", re.I),
         re.compile(r"Error loading.*mi_storage", re.I),
+        re.compile(r"(?:Exception|Error|Throwable|Caused by:|\[[^\]]*(?:ERROR|FATAL)[^\]]*\]).*io\.github\.muxue1230\.mi\.storage", re.I),
+        re.compile(r"io\.github\.muxue1230\.mi\.storage.*(?:Exception|Error)", re.I),
+        re.compile(r"(?:Unable to load|Missing|Exception loading|Failed to load|Couldn't load|Unknown|Invalid|Error loading).*(?:model|texture|blockstate|variant|loot.?table|tag).*mi_storage", re.I),
+        re.compile(r"mi_storage.*(?:missing model|missing texture|unknown blockstate|unable to resolve texture)", re.I),
     ]
     for line in log_text.splitlines():
         for pat in bad_patterns:

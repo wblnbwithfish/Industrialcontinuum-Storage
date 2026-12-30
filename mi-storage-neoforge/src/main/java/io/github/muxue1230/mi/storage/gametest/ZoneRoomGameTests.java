@@ -47,7 +47,7 @@ public final class ZoneRoomGameTests {
     @GameTest(template = TEMPLATE, timeoutTicks = 300)
     public void cold_room_forms_cools_and_persists(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos centerRel = new BlockPos(8, 8, 8);
+        BlockPos centerRel = new BlockPos(3, 3, 3);
         helper.setBlock(centerRel, MiStorageBlocks.COLD_ROOM.get());
         BlockPos abs = helper.absolutePos(centerRel);
         helper.assertTrue(level.getBlockEntity(abs) instanceof ColdRoomBlockEntity, "冷库控制器方块实体应存在");
@@ -145,7 +145,7 @@ public final class ZoneRoomGameTests {
     @GameTest(template = TEMPLATE, timeoutTicks = 100)
     public void cold_room_write_control_sets_target(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos centerRel = new BlockPos(8, 8, 8);
+        BlockPos centerRel = new BlockPos(3, 3, 3);
         helper.setBlock(centerRel, MiStorageBlocks.COLD_ROOM.get());
         BlockPos abs = helper.absolutePos(centerRel);
         helper.assertTrue(level.getBlockEntity(abs) instanceof ColdRoomBlockEntity, "冷库控制器方块实体应存在");
@@ -169,7 +169,7 @@ public final class ZoneRoomGameTests {
     @GameTest(template = TEMPLATE, timeoutTicks = 100)
     public void cold_room_target_handler_and_sync(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos centerRel = new BlockPos(8, 8, 8);
+        BlockPos centerRel = new BlockPos(3, 3, 3);
         helper.setBlock(centerRel, MiStorageBlocks.COLD_ROOM.get());
         BlockPos abs = helper.absolutePos(centerRel);
         helper.assertTrue(level.getBlockEntity(abs) instanceof ColdRoomBlockEntity, "冷库控制器方块实体应存在");
@@ -214,7 +214,7 @@ public final class ZoneRoomGameTests {
     @GameTest(template = TEMPLATE, timeoutTicks = 100)
     public void hazard_store_class_handler_and_sync(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos centerRel = new BlockPos(8, 8, 8);
+        BlockPos centerRel = new BlockPos(3, 3, 3);
         helper.setBlock(centerRel, MiStorageBlocks.HAZARD_STORE.get());
         BlockPos abs = helper.absolutePos(centerRel);
         helper.assertTrue(level.getBlockEntity(abs) instanceof HazardStoreBlockEntity, "危险品库控制器方块实体应存在");
@@ -251,7 +251,7 @@ public final class ZoneRoomGameTests {
     @GameTest(template = TEMPLATE, timeoutTicks = 200)
     public void hazard_store_forms_with_containment_walls(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos centerRel = new BlockPos(8, 8, 8);
+        BlockPos centerRel = new BlockPos(3, 3, 3);
         helper.setBlock(centerRel, MiStorageBlocks.HAZARD_STORE.get());
         BlockPos abs = helper.absolutePos(centerRel);
         helper.assertTrue(level.getBlockEntity(abs) instanceof HazardStoreBlockEntity, "危险品库控制器方块实体应存在");

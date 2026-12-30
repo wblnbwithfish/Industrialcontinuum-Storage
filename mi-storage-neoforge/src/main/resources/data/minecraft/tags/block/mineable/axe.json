@@ -1,6 +1,6 @@
 {
-    "replace":  false,
-    "values":  [
-                   "mi_storage:pallet"
-               ]
+  "replace": false,
+  "values": [
+    "mi_storage:pallet"
+  ]
 }

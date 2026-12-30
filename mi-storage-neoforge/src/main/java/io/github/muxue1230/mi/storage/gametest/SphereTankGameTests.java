@@ -49,7 +49,8 @@ public final class SphereTankGameTests {
     @GameTest(template = TEMPLATE, timeoutTicks = 200)
     public void sphere_tank_forms_pressure_protects_and_persists(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos relCenter = new BlockPos(8, 8, 8);
+        // 外径 9（r=4）置于 y=14（占据 y=10..18），与 y=1..5 用例及另外两个球罐用例垂直错开
+        BlockPos relCenter = new BlockPos(3, 14, 3);
         helper.setBlock(relCenter, MiStorageBlocks.SPHERE_TANK.get());
         BlockPos abs = helper.absolutePos(relCenter);
         helper.assertTrue(level.getBlockEntity(abs) instanceof SphereTankBlockEntity, "球罐方块实体应存在");
@@ -148,13 +149,19 @@ public final class SphereTankGameTests {
         helper.assertTrue(Math.abs(copy.readControl("PRESSURE_BAR") - SphereTank.SAFETY_VALVE_BAR) < 1e-6,
                 "读档保留罐压 1.3 bar");
 
+        be.drain(be.amount(), false);
+        helper.setBlock(relCenter, Blocks.AIR.defaultBlockState());
+        for (int[] offset : SphereGeometry.shellOffsets(9)) {
+            helper.setBlock(relCenter.offset(offset[0], offset[1], offset[2]), Blocks.AIR.defaultBlockState());
+        }
         helper.succeed();
     }
 
     @GameTest(template = TEMPLATE, timeoutTicks = 300)
     public void sphere_tank_shell_shrink_preserves_contents(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos relCenter = new BlockPos(8, 8, 8);
+        // 外径 15（r=7）置于 y=26（占据 y=19..33），与其他球罐与地面用例零重叠
+        BlockPos relCenter = new BlockPos(3, 26, 3);
         helper.setBlock(relCenter, MiStorageBlocks.SPHERE_TANK.get());
         BlockPos abs = helper.absolutePos(relCenter);
         SphereTankBlockEntity be = (SphereTankBlockEntity) level.getBlockEntity(abs);
@@ -197,6 +204,10 @@ public final class SphereTankGameTests {
         helper.assertValueEqual(1000L, be.receive(extra, false), "清空后按新容量收料");
         helper.assertValueEqual(1000L, be.amount(), "新进料 1000");
         be.drain(1000, false);
+        helper.setBlock(relCenter, Blocks.AIR.defaultBlockState());
+        for (int[] offset : SphereGeometry.shellOffsets(9)) {
+            helper.setBlock(relCenter.offset(offset[0], offset[1], offset[2]), Blocks.AIR.defaultBlockState());
+        }
         helper.succeed();
     }
 
@@ -204,7 +215,8 @@ public final class SphereTankGameTests {
     @GameTest(template = TEMPLATE, timeoutTicks = 300)
     public void sphere_tank_wrench_repairs_rupture(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos relCenter = new BlockPos(8, 8, 8);
+        // 外径 9（r=4）置于 y=38（占据 y=34..42），与其他球罐与地面用例零重叠
+        BlockPos relCenter = new BlockPos(3, 38, 3);
         helper.setBlock(relCenter, MiStorageBlocks.SPHERE_TANK.get());
         BlockPos abs = helper.absolutePos(relCenter);
         for (int[] offset : SphereGeometry.shellOffsets(9)) {
@@ -240,6 +252,11 @@ public final class SphereTankGameTests {
                 Units.bar(1.0), TemperedFluid.DEFAULT_PURITY), false), "修复后恢复收料");
         helper.assertValueEqual(1000L, be.amount(), "修复后存量 1000");
         player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+        be.drain(be.amount(), false);
+        helper.setBlock(relCenter, Blocks.AIR.defaultBlockState());
+        for (int[] offset : SphereGeometry.shellOffsets(9)) {
+            helper.setBlock(relCenter.offset(offset[0], offset[1], offset[2]), Blocks.AIR.defaultBlockState());
+        }
         helper.succeed();
     }
 }

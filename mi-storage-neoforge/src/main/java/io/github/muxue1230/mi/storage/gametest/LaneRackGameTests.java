@@ -93,8 +93,8 @@ public final class LaneRackGameTests {
         GametestWait.waitUntil(helper,
                 () -> DropProbe.count(level, abs, Items.SAND) >= 2L
                         && DropProbe.count(level, abs, Items.GRAVEL) >= 1L, 100, () -> {
-            helper.assertValueEqual(2L, DropProbe.count(level, abs, Items.SAND), "拆除掉落沙 2");
-            helper.assertValueEqual(1L, DropProbe.count(level, abs, Items.GRAVEL), "拆除掉落砾石 1");
+            helper.assertValueEqual(2L, DropProbe.take(level, abs, Items.SAND), "拆除掉落沙 2");
+            helper.assertValueEqual(1L, DropProbe.take(level, abs, Items.GRAVEL), "拆除掉落砾石 1");
             helper.succeed();
         });
     }
@@ -102,7 +102,7 @@ public final class LaneRackGameTests {
     @GameTest(template = TEMPLATE, timeoutTicks = 100)
     public void gravity_rack_is_fifo_and_persists_order(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos rel = new BlockPos(8, 1, 2);
+        BlockPos rel = new BlockPos(2, 1, 2);
         helper.setBlock(rel, MiStorageBlocks.GRAVITY_RACK.get());
         BlockPos abs = helper.absolutePos(rel);
         helper.assertTrue(level.getBlockEntity(abs) instanceof LaneRackBlockEntity, "重力货架方块实体应存在");

@@ -36,7 +36,7 @@ public final class BulkSiloGameTests {
     @GameTest(template = TEMPLATE, timeoutTicks = 200)
     public void bulk_silo_forms_from_shell_and_stores_bulk(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos relController = new BlockPos(4, 1, 4);
+        BlockPos relController = new BlockPos(3, 1, 3);
         helper.setBlock(relController, MiStorageBlocks.BULK_SILO.get());
         BlockPos abs = helper.absolutePos(relController);
         helper.assertTrue(level.getBlockEntity(abs) instanceof BulkSiloBlockEntity, "大型筒仓方块实体应存在");
@@ -137,7 +137,7 @@ public final class BulkSiloGameTests {
     @GameTest(template = TEMPLATE, timeoutTicks = 200)
     public void bulk_silo_break_drops_stored_bulk_conserved(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos rel = new BlockPos(4, 1, 4);
+        BlockPos rel = new BlockPos(3, 1, 3);
         helper.setBlock(rel, MiStorageBlocks.BULK_SILO.get());
         BlockPos abs = helper.absolutePos(rel);
         BulkSiloBlockEntity silo = (BulkSiloBlockEntity) level.getBlockEntity(abs);
@@ -155,7 +155,7 @@ public final class BulkSiloGameTests {
         helper.assertTrue(level.destroyBlock(abs, false), "拆除控制器应成功");
         GametestWait.waitUntil(helper,
                 () -> DropProbe.count(level, abs, Items.SAND) >= 150L, 100, () -> {
-            long dropped = DropProbe.count(level, abs, Items.SAND);
+            long dropped = DropProbe.take(level, abs, Items.SAND);
             helper.assertValueEqual(150L, dropped, "拆除掉落 150 沙（守恒）");
             helper.succeed();
         });
@@ -164,7 +164,7 @@ public final class BulkSiloGameTests {
     @GameTest(template = TEMPLATE, timeoutTicks = 200)
     public void bulk_silo_jam_blocks_simulated_and_real_output(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos relController = new BlockPos(4, 1, 4);
+        BlockPos relController = new BlockPos(3, 1, 3);
         helper.setBlock(relController, MiStorageBlocks.BULK_SILO.get());
         for (int[] cell : SiloGeometry.ringOffsets(5)) {
             for (int y = 0; y < 8; y++) {
@@ -179,13 +179,20 @@ public final class BulkSiloGameTests {
         helper.assertTrue(silo.extract(s -> true, 64, true).isEmpty(), "结拱时模拟出料应为空");
         helper.assertTrue(silo.extract(s -> true, 64, false).isEmpty(), "结拱时真实出料应为空");
         helper.assertValueEqual(64L, silo.items(), "结拱期间存量不变");
+        // 用振动器疏通并清空火药，避免用例清理区格拆除控制器时把库存灌入掉落队列
+        BlockPos vibRel = relController.above();
+        helper.setBlock(vibRel, MiStorageBlocks.VIBRATOR.get());
+        helper.setBlock(vibRel.above(), Blocks.REDSTONE_BLOCK);
+        while (silo.items() > 0L) {
+            silo.extract(s -> true, 64, false);
+        }
         helper.succeed();
     }
 
     @GameTest(template = TEMPLATE, timeoutTicks = 200)
     public void bulk_silo_vibrator_clears_jam(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos relController = new BlockPos(4, 1, 4);
+        BlockPos relController = new BlockPos(3, 1, 3);
         helper.setBlock(relController, MiStorageBlocks.BULK_SILO.get());
         for (int[] cell : SiloGeometry.ringOffsets(5)) {
             for (int y = 0; y < 8; y++) {
@@ -222,7 +229,8 @@ public final class BulkSiloGameTests {
     @GameTest(template = TEMPLATE, timeoutTicks = 200)
     public void bulk_silo_shell_shrink_preserves_contents(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos rel = new BlockPos(4, 1, 4);
+        // d=7 外径占 7 格宽，抬高至 y=10 避免与地面 1..5 用例碰撞，并在结束前清理外壳
+        BlockPos rel = new BlockPos(3, 10, 3);
         helper.setBlock(rel, MiStorageBlocks.BULK_SILO.get());
         BlockPos abs = helper.absolutePos(rel);
         BulkSiloBlockEntity silo = (BulkSiloBlockEntity) level.getBlockEntity(abs);
@@ -264,9 +272,15 @@ public final class BulkSiloGameTests {
         helper.assertValueEqual(30000L, drained, "出料合计 30000 守恒");
         helper.assertTrue(silo.insert(new ItemStack(Items.SAND, 100), false).isEmpty(), "清空后按新容量收料");
         helper.assertValueEqual(100L, silo.items(), "新进料 100");
-        // 清空避免用例结束拆除控制器时掉落物影响并发用例
+        // 清空并拆除控制器与内圈外壳，避免残留或掉落物影响并发用例
         while (silo.items() > 0L) {
             silo.extract(s -> true, 64, false);
+        }
+        helper.setBlock(rel, Blocks.AIR.defaultBlockState());
+        for (int[] cell : SiloGeometry.ringOffsets(5)) {
+            for (int y = 0; y < 8; y++) {
+                helper.setBlock(rel.offset(cell[0], y, cell[1]), Blocks.AIR.defaultBlockState());
+            }
         }
         helper.succeed();
     }

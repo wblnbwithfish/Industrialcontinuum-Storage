@@ -10,6 +10,7 @@ import io.github.muxue1230.mi.storage.logic.SphereGeometry;
 import io.github.muxue1230.mi.storage.logic.SphereTank;
 import io.github.muxue1230.mi.storage.neoforge.MiStorageBlockEntities;
 import io.github.muxue1230.mi.storage.neoforge.MiStorageBlocks;
+import io.github.muxue1230.mi.storage.neoforge.tank.TankDropSink;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -44,9 +45,43 @@ public class SphereTankBlockEntity extends BlockEntity implements FluidEndpoint,
     private boolean awaitingChunks;
     private int retryDelay = 10;
     private long nextRetryTick;
+    private boolean contentsDropped;
 
     public SphereTankBlockEntity(BlockPos pos, BlockState state) {
         super(MiStorageBlockEntities.SPHERE_TANK.get(), pos, state);
+    }
+
+    /** 标记内容已处理（创造模式破坏不外泄流体时调用）。 */
+    public void markContentsDropped() {
+        contentsDropped = true;
+    }
+
+    /** 拆除球罐时外泄剩余液体（含尚未成型的 pending NBT 存量）并清空库存。 */
+    public boolean dropContents(Level level, BlockPos pos) {
+        if (contentsDropped) {
+            return false;
+        }
+        contentsDropped = true;
+        if (tank == null && pending != null) {
+            long cap = Math.max(1L, shape != null ? shape.capacityMb() : 1L);
+            SphereTank materialized = new SphereTank(cap);
+            materialized.loadKeepingOverflow(pending);
+            pending = null;
+            if (materialized.isEmpty()) {
+                setChanged();
+                return false;
+            }
+            materialized.dismantle(TankDropSink.liquid(level, pos));
+            setChanged();
+            return true;
+        }
+        pending = null;
+        if (tank == null || tank.isEmpty()) {
+            return false;
+        }
+        tank.dismantle(TankDropSink.liquid(level, pos));
+        setChanged();
+        return true;
     }
 
     // ---------------- 几何 / 成型 ----------------

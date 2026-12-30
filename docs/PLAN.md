@@ -16,11 +16,11 @@ MI: Storage 是 MI Core 的**独立衍生模组**（独立仓库 / jar，硬前�
 | 项 | 状态 |
 |---|---|
 | 技术栈 | MC 1.21.1 · NeoForge 21.1.268 · Java 21 · Mojmap+Parchment 2024.11.17 · MDG 2.0.149 · Gradle 9.2.1 |
-| mi-api | **0.8.0**，走 Core 公开 Maven（`https://raw.githubusercontent.com/MuXue1230-owo/IndustrialContinuum/maven`） |
-| Core 运行期 | **0.8.1**（`libs/industrial-continuum-neoforge-0.8.1.jar`，mod_id `mi`）：全设施、发电/电网/传动、管道泵阀、基础控制器+传感器+数据线缆、传送带/分拣器/机械臂、PLC 运行时（`PlcBlock` / `PlcRequests`）等 |
-| S0 接口 | ✅ inventory / plc / storage / port 契约与限速 / 流体状态(压力·纯度) / 排队掉落 / 单位常量 / WearView / DataLabeled / ControlPoint |
-| PLC 本体 | ✅ Core 0.8.1 已带 PLC 运行时：注册的 `PlcCommand` 由 `WorldIo` 世界内分发，带预算与 PENDING state 重试；Storage 的 `LOC_*` 已按 `PlcCall` schema 注册 → S2b 阻塞解除 |
-| GUI 框架 / 空间式·组合式框架 / 网络包同步 | ❌ Core 未做 → Storage 自建 GUI、自做洪水填充、自注册 payload |
+| mi-api | **0.9.0**，走 Core 公开 Maven（`https://raw.githubusercontent.com/MuXue1230-owo/IndustrialContinuum/maven`） |
+| Core 运行期 | **0.8.2**（`libs/industrial-continuum-neoforge-0.8.2.jar`，mod_id `mi`，`mods.toml` 要求 `[0.8.2,)`）：全设施、发电/电网/传动、管道泵阀、基础控制器+传感器+数据线缆、传送带/分拣器/机械臂、PLC 运行时（`PlcBlock` / `PlcRequests` / `PlcApi` 事件转发）等 |
+| S0 / 0.9.0 接口 | ✅ inventory / plc（`postEvent` / `subscribe`）/ storage（含 `removeListener`）/ port 契约与限速 / 流体状态(压力·纯度·`VesselSafety`) / 排队掉落 / `DropSink.fluid(TemperedFluid)` / `StructureApi` 查询（`structureAt` / `membersAt` / `logicAt` / `onFluidSpill` / `spilledFluidAt`） / 单位常量 / `WearView` / `DataLabeled` / `ControlPoint` |
+| PLC 本体 | ✅ Core 0.8.2 已带 PLC 运行时：注册的 `PlcCommand` 由 `WorldIo` 世界内分发，带预算与 PENDING state 重试；`StorageApi.fire` 自动转发至 PLC 事件；`ScanGateBlockEntity` 命中过滤经 `PlcApi.postEvent` 推送自定义事件 → S2b 阻塞解除 |
+| GUI 框架 / 控制器外部扩展钩子 / 网络包同步 | ❌ `StructureApi.newController` 的 Core `ControllerBlockEntity` 未实现 `ControlPoint`/`DataPointProvider` 且无自定义 GUI 钩子 → Storage 自建 GUI/payload 同步，并暂保留 `RackControllerBlockEntity`（同时通过 `MultiblockRackLookup` 经 `StructureApi.structureAt`/`logicAt` 兼容多方块 `RackLogic`） |
 | 管网压差流量 / 保温·加热 | ❌ 压力仅用于耐压判定 → 罐体物理自算；**低温流体走 Core 普通管道会冻结堵管** |
 
 ## 3. 里程碑与放行条件
@@ -43,10 +43,13 @@ MI: Storage 是 MI Core 的**独立衍生模组**（独立仓库 / jar，硬前�
 > 规则读 Storage 货架 `OCCUPIED` → 控制 Core 阀门开度（有库存开 100、清空关 0）。
 > S2b 进展：`loc_put` / `loc_take` 世界内写指令（支持 `SIMULATE`）已完成；真实存取经写侧句柄
 > 推送 `StorageEvent(STORE/RETRIEVE)`（货架整库 / 工业箱容器 / 料仓 / 大型筒仓 / 驶入式货架），
-> 已由 `LocWriteCommandGameTests` 验证；Core 侧 PLC 监听 API 尚未在 mi-api 暴露（事件目前进 `StorageApi` 监听器）。
+> 已由 `LocWriteCommandGameTests` 验证；升级 `mi-api 0.9.0` / Core `0.8.2` 后，`StorageApi.fire(...)`
+> 已由 Core 自动转发为 `PlcEvent`，`StorageApi.removeListener` 支持精确注销，扫描门命中过滤 via
+> `PlcApi.postEvent(EVENT_SCAN_MATCH = 10)` 与 `PlcApi.subscribe` 闭环已由 `Api090IntegrationGameTests` 验证。
 > S3 进展：低温储罐（`mi_storage:cryo_tank`，`CryoTank`，200–2000 m³、默认 500 m³、蒸发损耗 1.0 ‰/s 每 tick 按存量蒸发、
 > 不足 1 mB 余量累加器保留、累计 BOILED_OFF、存读档含累加器）已完成；球罐（`mi_storage:sphere_tank` / `sphere_shell`，
-> `SphereGeometry` 外径 9–15 奇数球壳、`SphereTank` 设计压力上限 1.6 bar 超压拒收 / 安全阀 1.3 bar 泄放 10% 封顶罐压）已完成；
+> `SphereGeometry` 外径 9–15 奇数球壳、`SphereTank` 接入 `mi-api 0.9.0` `VesselSafety`（`FixedValve(1.6 bar, 1.3 bar, 100‰)`）：
+> 安全阀 1.3 bar 泄放 10% 封顶罐压、超压 1.6 bar 拒收并全部泄放进入 `RUPTURED` 损毁态、手持 `mi:wrench` 修复）已完成；
 > 立体仓库（`mi_storage:asrs_single` / `asrs_double`，`Asrs`，2 巷道 × 8 列 × 4 层：单深 64 / 双深 128 库位，
 > 堆垛机按移动距离 + 倒库代价调度、双深优先后排/倒库额外 2 步、存取推存储事件）已完成；
 > 冷库（`mi_storage:cold_room` / `cold_panel`，`ColdRoom`：围护封闭空间洪水填充 ≤16384 格、目标温度 -30–10°C 默认 -5°C、
@@ -220,7 +223,17 @@ MI: Storage 是 MI Core 的**独立衍生模组**（独立仓库 / jar，硬前�
 > 新增 `GuiOpenGameTests` 覆盖 10 个 GUI 方块空手右键入口与 MenuProvider `createMenu` 槽数；AGV 路线测试显式 tick 去抖动；
 > 新增 `pallet_block_save_load_keeps_id_and_record`；10 处拆除/破坏掉落断言改 `waitUntil` 去抖动；手册补挖掘工具标签说明；
 > 新增 `rack_menu_paging_maps_grid_and_clamps`（货架界面翻页映射与夹取）；手册货架行注明 interim 128 库位现状；
-> 绿基线 228 单测 + 149 GameTest + balance_check。
+> `mi-api 0.9.0` / Core `0.8.2` 集成与清理收口：
+> 四类储罐（`atm_tank`/`gas_holder`/`cryo_tank`/`sphere_tank`）逻辑层 `dismantle(DropSink)` 经 `DropSink.fluid(TemperedFluid)`
+> 移交流体并在加载器侧接入 `TankDropSink`（液体罐生存破坏外泄至多 8 格流体源并清空，含 `SphereTankBlockEntity`
+> 未成型 pending-NBT 存量物化拆除与 `FluidState.createLegacyBlock().isAir()` 护栏；气柜生存拆除仅放散；
+> 四类储罐创造破坏零外泄；`TankDismantleGameTests` 3 条全过）；
+> 多方块货架通过 `MultiblockRackLookup`（`StructureApi.structureAt`/`logicAt`）按成员或控制器解析已成型 `RackLogic`，
+> `RackLogic` 补 `onResumed`（不调 `markDirty`）与 `writeDataPoints`（未成型发射 5 个 `0L`），
+> `newController` 换型继续延后至 `mi-api` 为控制器开放 `ControlPoint`/`DataPointProvider`/自定义 GUI 钩子（避免破坏现有控制器/菜单/存读档兼容）；
+> 16x16 工业风像素材质 + 3D 方块/实体模型（`tools/gen_assets.py --art/--data/--all`、受 `-ForcePlaceholders` 保护的 `gen-placeholder-assets.ps1`）、
+> 全项目四阶段 CI 加固（`tools/ci_check.py`）、GameTest 15 处 `StorageApi.removeListener` 与 15 个文件 `rel 1..5`/纵向分层隔离全部收口；
+> 绿基线 233 单测（40 类）+ 165 GameTest + `balance_check.py` + 四阶段 `ci_check.py`。
 
 ## 4. 设施与阶段映射
 
@@ -299,13 +312,13 @@ mi-storage/            独立仓库
 
 | # | 项 | 处理 |
 |---|---|---|
-| 1 | PLC 执行器缺失（S2b 阻塞） | issue #1 追问：PLC 本体排期，或基础控制器先加 `CALL` 动作分发 PlcCommand |
-| 2 | `DropSink.fluid` 不带压力/纯度 | 追问是否加 `TemperedFluid` 重载；罐区拆除语义暂按 Core 现行 |
+| 1 | PLC 事件与执行器（S2b） | ✅ Core `0.8.2` + `mi-api 0.9.0` 已打通：`PlcCommand` 由 `WorldIo` 分发，`StorageApi.fire` 自动转发为 `PlcEvent`，扫描门经 `PlcApi.postEvent` 推自定义事件 |
+| 2 | `DropSink.fluid` 压力/纯度与储罐拆除清理 | ✅ `mi-api 0.9.0` 已提供 `DropSink.fluid(TemperedFluid)`；四类储罐已接入 `dismantle(DropSink)` + `TankDropSink`（液体封顶 8 格外泄、气柜放散、创造零外泄） |
 | 3 | 低温流体走 Core 管道冻结 | 低温罐直连端口或自带保温输送（S3 设计约束） |
-| 4 | GUI 全自建 | S1 工作量已计入；尽早定屏幕基类复用 |
-| 5 | 2 万库位上限（设计稿待确认 #6） | WP2 先做基准，G3 按结果定上限 |
-| 6 | 满托物品数据载体 | 按 UUID 组件 + 中央登记簿实现；评审若改只动 PalletRegistry 边界 |
-| 7 | API pre-1.0 可破坏 | 锁 0.2.0，升级对 `CHANGELOG-api.md`；接口缺口提 issue 不改 Core |
+| 4 | GUI 全自建 | S1 工作量已计入；已收口 `AbstractStorageScreen`/`AbstractStorageMenu` 基类复用 |
+| 5 | 2 万库位上限（设计稿待确认 #6） | `AsrsGateTest` 与 `docs/perf-baseline.md` 已实测 20480 库位达标 |
+| 6 | 满托物品数据载体 | 按 UUID 组件 + 中央登记簿实现；边界封装于 `PalletRegistry` |
+| 7 | API pre-1.0 演进与 `newController` 差异 | 当前锁 `mi-api 0.9.0` / Core `0.8.2`；`StructureApi.newController` 尚缺 `ControlPoint`/`DataPointProvider`/自定义 GUI 钩子，C1 通过 `MultiblockRackLookup`（`structureAt`/`logicAt`）+ `RackLogic.onResumed`/`writeDataPoints` 先行集成，保留 `RackControllerBlockEntity` 直到 `mi-api` 补齐钩子 |
 
 ## 8. 派发与验收规约（dsh）
 - **粒度**：一个工作包 WP = 一个 PR；WP 内「测试先行 → 实现 → 验收」三步回报。
@@ -314,4 +327,4 @@ mi-storage/            独立仓库
 - **禁止**：改 Core 仓库；import Core 实现包；手改生成 JSON；每库位建 BE；内置 WMS 策略；混装托盘。
 
 ## 9. 文档与工具链
-`docs/PLAN.md`（本件）、`docs/PLAN-NOW.md`、`CHANGELOG.md`、`tools/gen_storage.py`（结构/配方/资产生成）、`tools/test-modules.ps1`、平衡核对与手册生成（照 Core 规约，S1 末补齐）。
+`docs/PLAN.md`（本件）、`docs/PLAN-NOW.md`、`CHANGELOG.md`、`tools/gen_storage.py`（结构/配方生成）、`tools/gen_assets.py`（16x16 美术/3D 模型与战利品/标签/语言生成）、`tools/gen_manual.py`、`tools/balance_check.py`、`tools/ci_check.py`（四阶段全项目 CI 校验）、`tools/test-modules.ps1`。

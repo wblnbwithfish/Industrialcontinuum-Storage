@@ -10,9 +10,11 @@ import io.github.muxue1230.mi.api.unit.Units;
 import io.github.muxue1230.mi.storage.logic.GasHolder;
 import io.github.muxue1230.mi.storage.neoforge.MiStorageBlockEntities;
 import io.github.muxue1230.mi.storage.neoforge.MiStorageConfig;
+import io.github.muxue1230.mi.storage.neoforge.tank.TankDropSink;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -30,6 +32,7 @@ public class GasHolderBlockEntity extends BlockEntity implements FluidEndpoint, 
 
     private final GasHolder holder;
     private String label = "";
+    private boolean contentsDropped;
 
     public GasHolderBlockEntity(BlockPos pos, BlockState state) {
         super(MiStorageBlockEntities.GAS_HOLDER.get(), pos, state);
@@ -40,6 +43,25 @@ public class GasHolderBlockEntity extends BlockEntity implements FluidEndpoint, 
 
     public GasHolder holder() {
         return holder;
+    }
+
+    /** 标记内容已处理（创造模式破坏时调用）。 */
+    public void markContentsDropped() {
+        contentsDropped = true;
+    }
+
+    /** 拆除气柜时气体直接放散并清空柜内库存，不在世界放液体方块。 */
+    public boolean dropContents(Level level, BlockPos pos) {
+        if (contentsDropped) {
+            return false;
+        }
+        contentsDropped = true;
+        if (holder.isEmpty()) {
+            return false;
+        }
+        holder.dismantle(TankDropSink.gasVenting());
+        setChanged();
+        return true;
     }
 
     // ---------------- FluidEndpoint ----------------

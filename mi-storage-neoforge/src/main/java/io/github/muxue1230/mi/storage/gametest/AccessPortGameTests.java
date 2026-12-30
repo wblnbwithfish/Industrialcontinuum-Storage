@@ -72,8 +72,8 @@ public final class AccessPortGameTests {
         // 邻接端口：放在宿主旁边
         AccessPortBlockEntity port = placePort(helper, 2, 1, 2);
 
-        // 孤立端口：四周没有宿主
-        AccessPortBlockEntity lonely = placePort(helper, 6, 1, 6);
+        // 孤立端口：四周没有宿主（放在 y=5，避免跨出 1..5 水平边界）
+        AccessPortBlockEntity lonely = placePort(helper, 2, 5, 2);
 
         // 接线在服务端 tick 里完成，等几个 tick
         helper.runAfterDelay(5, () -> {
@@ -100,6 +100,7 @@ public final class AccessPortGameTests {
             // 孤立的端口整份拒绝
             ItemStack rejected = lonely.insert(iron(16), false);
             helper.assertValueEqual(16, rejected.getCount(), "未绑定端口应整份拒绝");
+            host.storage().drain();
             helper.succeed();
         });
     }
@@ -148,6 +149,7 @@ public final class AccessPortGameTests {
             ItemStack materialized = PalletItem.withPallet(extracted);
             helper.assertTrue(materialized.is(MiStorageBlocks.CAGE_ITEM.get()), "物化应仍是物料笼");
             helper.assertValueEqual(pid, PalletItem.palletId(materialized), "取出保留同一 UUID");
+            host.storage().drain();
             helper.succeed();
         });
     }
@@ -244,46 +246,50 @@ public final class AccessPortGameTests {
         helper.runAfterDelay(5, () -> {
             helper.assertTrue(port.bound(), "存取口应已绑定邻接货架");
             List<StorageEvent> events = new ArrayList<>();
-            MiApi.storage().addListener(events::add);
+            StorageEvent.Listener listener = events::add;
+            MiApi.storage().addListener(listener);
+            try {
+                // 整托经端口上架：补推 STORE（仓库坐标为货架控制器坐标）
+                PalletRegistry registry = PalletRegistry.get(level);
+                java.util.UUID pid = registry.create(Items.IRON_INGOT, 16, null);
+                ItemStack unit = PalletItem.withPallet(MiStorageBlocks.PALLET_ITEM.get(), pid);
+                events.clear();
+                helper.assertTrue(port.insert(unit.copy(), false).isEmpty(), "整托应入库");
+                long palletStores = events.stream()
+                        .filter(e -> e.kind() == StorageEvent.Kind.STORE && hostPos.equals(e.warehouse())
+                                && e.stack().is(MiStorageBlocks.PALLET_ITEM.get()))
+                        .count();
+                helper.assertValueEqual(1L, palletStores, "整托上架应推 1 次 STORE（仓库坐标=宿主）");
 
-            // 整托经端口上架：补推 STORE（仓库坐标为货架控制器坐标）
-            PalletRegistry registry = PalletRegistry.get(level);
-            java.util.UUID pid = registry.create(Items.IRON_INGOT, 16, null);
-            ItemStack unit = PalletItem.withPallet(MiStorageBlocks.PALLET_ITEM.get(), pid);
-            events.clear();
-            helper.assertTrue(port.insert(unit.copy(), false).isEmpty(), "整托应入库");
-            long palletStores = events.stream()
-                    .filter(e -> e.kind() == StorageEvent.Kind.STORE && hostPos.equals(e.warehouse())
-                            && e.stack().is(MiStorageBlocks.PALLET_ITEM.get()))
-                    .count();
-            helper.assertValueEqual(1L, palletStores, "整托上架应推 1 次 STORE（仓库坐标=宿主）");
+                // 散件填托：STORE 数量 = 实际填入量
+                events.clear();
+                helper.assertTrue(port.insert(iron(8), false).isEmpty(), "散件应填入已有同种托盘");
+                long looseStores = events.stream()
+                        .filter(e -> e.kind() == StorageEvent.Kind.STORE && hostPos.equals(e.warehouse())
+                                && e.stack().is(Items.IRON_INGOT))
+                        .mapToLong(e -> e.stack().getCount())
+                        .sum();
+                helper.assertValueEqual(8L, looseStores, "散件入库应推 STORE 8");
+                helper.assertTrue(Math.abs(host.readControl("TOTAL") - 24.0) < 1e-9, "货架 ControlPoint TOTAL=24");
+                helper.assertTrue(Math.abs(host.readControl("KINDS") - 1.0) < 1e-9, "货架 ControlPoint KINDS=1");
+                helper.assertTrue(Math.abs(host.readControl("COUNT:minecraft:iron_ingot") - 24.0) < 1e-9,
+                        "货架 ControlPoint COUNT 铁=24（汇总表 O(1)）");
 
-            // 散件填托：STORE 数量 = 实际填入量
-            events.clear();
-            helper.assertTrue(port.insert(iron(8), false).isEmpty(), "散件应填入已有同种托盘");
-            long looseStores = events.stream()
-                    .filter(e -> e.kind() == StorageEvent.Kind.STORE && hostPos.equals(e.warehouse())
-                            && e.stack().is(Items.IRON_INGOT))
-                    .mapToLong(e -> e.stack().getCount())
-                    .sum();
-            helper.assertValueEqual(8L, looseStores, "散件入库应推 STORE 8");
-            helper.assertTrue(Math.abs(host.readControl("TOTAL") - 24.0) < 1e-9, "货架 ControlPoint TOTAL=24");
-            helper.assertTrue(Math.abs(host.readControl("KINDS") - 1.0) < 1e-9, "货架 ControlPoint KINDS=1");
-            helper.assertTrue(Math.abs(host.readControl("COUNT:minecraft:iron_ingot") - 24.0) < 1e-9,
-                    "货架 ControlPoint COUNT 铁=24（汇总表 O(1)）");
+                // 端口出库：补推 RETRIEVE
+                events.clear();
+                ItemStack taken = port.extract(s -> s.is(Items.IRON_INGOT), 8, false);
+                helper.assertValueEqual(8, taken.getCount(), "端口应取出 8 铁");
+                long retrieves = events.stream()
+                        .filter(e -> e.kind() == StorageEvent.Kind.RETRIEVE && hostPos.equals(e.warehouse())
+                                && e.stack().is(Items.IRON_INGOT))
+                        .mapToLong(e -> e.stack().getCount())
+                        .sum();
+                helper.assertValueEqual(8L, retrieves, "端口出库应推 RETRIEVE 8");
 
-            // 端口出库：补推 RETRIEVE
-            events.clear();
-            ItemStack taken = port.extract(s -> s.is(Items.IRON_INGOT), 8, false);
-            helper.assertValueEqual(8, taken.getCount(), "端口应取出 8 铁");
-            long retrieves = events.stream()
-                    .filter(e -> e.kind() == StorageEvent.Kind.RETRIEVE && hostPos.equals(e.warehouse())
-                            && e.stack().is(Items.IRON_INGOT))
-                    .mapToLong(e -> e.stack().getCount())
-                    .sum();
-            helper.assertValueEqual(8L, retrieves, "端口出库应推 RETRIEVE 8");
-
-            while (!storage.extract(s -> true, 64, false).isEmpty()) {}
+                while (!storage.extract(s -> true, 64, false).isEmpty()) {}
+            } finally {
+                MiApi.storage().removeListener(listener);
+            }
             helper.succeed();
         });
     }
@@ -299,11 +305,11 @@ public final class AccessPortGameTests {
         RackControllerBlockEntity host = (RackControllerBlockEntity) level.getBlockEntity(hostPos);
         AccessPortBlockEntity port = placePort(helper, 2, 1, 2);
 
-        // 通用整库宿主：驶入式货架（32 库位，便于填满）
-        helper.setBlock(new BlockPos(6, 1, 1), MiStorageBlocks.DRIVE_IN_RACK.get());
-        BlockPos lanePos = helper.absolutePos(new BlockPos(6, 1, 1));
+        // 通用整库宿主：驶入式货架（32 库位，便于填满；放在 y=5，避免跨出 1..5 水平边界）
+        helper.setBlock(new BlockPos(2, 5, 1), MiStorageBlocks.DRIVE_IN_RACK.get());
+        BlockPos lanePos = helper.absolutePos(new BlockPos(2, 5, 1));
         LaneRackBlockEntity lane = (LaneRackBlockEntity) level.getBlockEntity(lanePos);
-        AccessPortBlockEntity lanePort = placePort(helper, 6, 1, 2);
+        AccessPortBlockEntity lanePort = placePort(helper, 2, 5, 2);
 
         helper.runAfterDelay(5, () -> {
             helper.assertTrue(port.bound(), "存取口应绑定货架");

@@ -9,6 +9,7 @@ import io.github.muxue1230.mi.api.unit.Temperature;
 import io.github.muxue1230.mi.storage.logic.CryoTank;
 import io.github.muxue1230.mi.storage.neoforge.MiStorageBlockEntities;
 import io.github.muxue1230.mi.storage.neoforge.MiStorageConfig;
+import io.github.muxue1230.mi.storage.neoforge.tank.TankDropSink;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -30,6 +31,7 @@ public class CryoTankBlockEntity extends BlockEntity implements FluidEndpoint, C
 
     private final CryoTank tank;
     private String label = "";
+    private boolean contentsDropped;
 
     public CryoTankBlockEntity(BlockPos pos, BlockState state) {
         super(MiStorageBlockEntities.CRYO_TANK.get(), pos, state);
@@ -39,6 +41,25 @@ public class CryoTankBlockEntity extends BlockEntity implements FluidEndpoint, C
 
     public CryoTank tank() {
         return tank;
+    }
+
+    /** 标记内容已处理（创造模式破坏不外泄流体时调用）。 */
+    public void markContentsDropped() {
+        contentsDropped = true;
+    }
+
+    /** 拆除低温储罐时按 {@link TankDropSink} 外泄剩余液体并清空罐内库存。 */
+    public boolean dropContents(Level level, BlockPos pos) {
+        if (contentsDropped) {
+            return false;
+        }
+        contentsDropped = true;
+        if (tank.isEmpty()) {
+            return false;
+        }
+        tank.dismantle(TankDropSink.liquid(level, pos));
+        setChanged();
+        return true;
     }
 
     /** 服务端每 tick 驱动蒸发损耗。 */

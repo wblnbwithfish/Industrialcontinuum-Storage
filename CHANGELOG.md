@@ -2,6 +2,59 @@
 
 ## 未发布（接手整理）
 
+### 清理 · GameTest 监听注销与并行网格坐标隔离
+
+- 补齐 7 个 GameTest 文件共 15 处 `MiApi.storage().addListener(...)` 的 `removeListener` 清理
+  （同步路径与 `runAfterDelay` 异步路径 `try/finally` + 异常兜底），消除跨用例监听器泄漏；
+- 将 15 个 GameTest 文件内所有原水平 `rel >= 6` 坐标收进 `empty`（`1x1x1`）模板 `1..5` 安全范围
+  （`ZoneRoomGameTests` 5×5×5 围护移至 `(3,3,3)`、`BulkSiloGameTests` `d=5` 移至 `(3,1,3)`、
+  `d=7` 缩容用例移至 `y=10` 并清壳、`SphereTankGameTests` 3 条用例按 `y=14/26/38` 错层并在结束前清球壳），
+  消除并发用例网格串区；
+- 绿基线 **233 单测（40 类）+ 165 GameTest + `balance_check.py` + 四阶段 `ci_check.py`**。
+
+### 工具与 CI · 资产生成脚本统一与全项目四阶段覆盖校验
+
+- `tools/gen_assets.py` 支持 `--art` / `--data` / `--all`（默认 `--all`），并将 `PIL` 延迟导入
+  `run_art()` 内部（`--data` 生成战利品表、挖掘标签与双语文件无需 Pillow）；
+- `tools/gen-placeholder-assets.ps1` 默认仅生成数据资产并移除重复战利品列表条目，仅显式传
+  `-ForcePlaceholders` 时才生成占位贴图与平面模型，不再误覆盖 16x16 工业像素美术与 3D 模型；
+- `tools/ci_check.py` 与 `.github/workflows/ci.yml`（Core `0.8.2`）加固四阶段校验：模型 `#key`/parent
+  贴图引用、战利品表目标方块匹配、结构 JSON 方块 ID 与符号合法性、研究 JSON `icon`/`unlocks`、
+  `MiStorageBlocks`→`ITEMS` 与 `MiStorageBlockEntities` 注册完整性、`--unit-reports` 全量 `@Test` 扫描、
+  `--jar` 全部资产/结构/研究/注册类校验、`--gametest-log` 全仓 `@GameTest` 与资源加载错误模式扫描。
+
+### 储罐 · 四类储罐拆除流体清理与 `RackLogic` `0.9.0` 增强
+
+- 补齐 `TankDropSink implements DropSink` 并接入四类储罐方块（`AtmTankBlock` / `GasHolderBlock` /
+  `CryoTankBlock` / `SphereTankBlock`）及其方块实体：
+  - 液体储罐（常压罐/低温罐/球罐）生存拆除在周围已加载可替换位置放置 `min(8, amount / 1000)` 格流体源
+    并清空罐内库存（跳过 `fluidState.isEmpty() || fluidState.createLegacyBlock().isAir()`，并对齐
+    `AtmTankBlockEntity.spillToWorld()` 的 `isAir()` 护栏）；
+  - `SphereTankBlockEntity.dropContents` 在未成型 `tank == null && pending != null` 时先按
+    `loadKeepingOverflow` 物化并拆除，同时清除 `pending`，防止未成型读档球罐拆罐丢液；
+  - 气柜生存拆除走 `TankDropSink.gasVenting()` 直接放散、不在世界放液体方块；四类储罐创造模式破坏
+    在 `playerWillDestroy` 标记 `markContentsDropped()` 保证零外泄，`onRemove` 非同类替换时先清理再卸载；
+  - 新增 `TankDismantleGameTests` 3 条覆盖液体外泄/pending-NBT/气柜放散/创造零外泄；
+- `RackLogic` 覆写 `onResumed(StructureContext)`（恢复 `storage` 并置 `idle()`，不调用 `ctx.markDirty()`）
+  与 `writeDataPoints(DataPointSink)`（`occupied`/`free`/`slots`/`total`/`kinds`，`storage == null` 时全发 `0L`），
+  `RackLogicTest` 新增 2 条单测、`MultiblockRackLookupTest` 新增 1 条空值安全单测。
+
+### 集成与美术 · `mi-api 0.9.0` / Core `0.8.2` 升级与 16x16 工业像素画 + 3D 模型
+
+- 依赖升级：`mi_api_version=0.9.0`、`mods.toml` Core 要求 `[0.8.2,)`、CI 拉取 `industrial-continuum-neoforge-0.8.2.jar`；
+- `SphereTank` 接入 `mi-api 0.9.0` `VesselSafety`（`FixedValve(1.6 bar, 1.3 bar, 100‰)`）；
+- `ScanGateBlockEntity` 命中过滤（非 simulate）通过 `MiApi.plc().postEvent(...)` 推送 `EVENT_SCAN_MATCH = 10`；
+- 新增 `MultiblockRackLookup`（经 `StructureApi.structureAt` / `logicAt` 按控制器或成员解析已成型 `RackLogic`，
+  不加载未加载区块）接入 `LocSupport` 与 `StorageInventoryProvider`；`RackControllerBlockEntity` 继续保留至
+  `mi-api` 为 `newController` 开放 `ControlPoint` / `DataPointProvider` / 自定义菜单钩子；
+- 逻辑层 `AtmosphericTank` / `GasHolder` / `CryoTank` / `SphereTank` 新增 `dismantle(DropSink)` 经
+  `DropSink.fluid(TemperedFluid)` 移交流体（`TankDismantleDropSinkTest` 2 条单测）；
+- 新增 `Api090IntegrationGameTests` 3 条端到端验证 `StorageEvent` 自动转发 PLC、`PlcApi.subscribe`、
+  `StorageApi.removeListener`、`ScanGate` PLC 事件与 `StructureApi` / 流体外泄接口；
+- 新增 `tools/gen_assets.py` 生成全套 16x16 工业像素画材质、物品图标、64x64 4x4 实体图集与 3D 方块模型
+  （`pallet`/`cage`/`roller`/`sorter`/`weigh_scale`/`scan_gate`/`yard_stake` 等，`pallet`/`cage` 补 `.noOcclusion()`），
+  `ForkliftRenderer`/`AgvRenderer`/`PlaceholderBoxRenderer` 升级为多部件 3D 模型渲染，`ForkliftEntity` 骑乘同步转向。
+
 ### 交互 · 叉车潜行取放改为搜索紧邻方块
 
 - `ForkliftEntity.interact` 潜行右键不再只认「玩家朝向侧」那一格：按 `玩家朝向侧 → 左 → 右 → 背面 → 上 → 下`

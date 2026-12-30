@@ -3,6 +3,7 @@ package io.github.muxue1230.mi.storage.neoforge.cryo;
 import com.mojang.serialization.MapCodec;
 import io.github.muxue1230.mi.storage.neoforge.MiStorageBlockEntities;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.BaseEntityBlock;
 import net.minecraft.world.level.block.RenderShape;
@@ -55,5 +56,23 @@ public class CryoTankBlock extends BaseEntityBlock {
                                                                   net.minecraft.world.phys.BlockHitResult hit) {
         return io.github.muxue1230.mi.storage.neoforge.tank.TankBucketInteraction
                 .use(state, level, pos, player, hand, hit);
+    }
+
+    @Override
+    public BlockState playerWillDestroy(Level level, BlockPos pos, BlockState state, Player player) {
+        if (!level.isClientSide && player != null && player.isCreative()
+                && level.getBlockEntity(pos) instanceof CryoTankBlockEntity tank) {
+            tank.markContentsDropped();
+        }
+        return super.playerWillDestroy(level, pos, state, player);
+    }
+
+    @Override
+    protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean movedByPiston) {
+        if (!state.is(newState.getBlock()) && !level.isClientSide
+                && level.getBlockEntity(pos) instanceof CryoTankBlockEntity tank) {
+            tank.dropContents(level, pos);
+        }
+        super.onRemove(state, level, pos, newState, movedByPiston);
     }
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""MI: Storage 工业风格 16x16 像素材质 + 3D 方块模型 + 实体贴图生成器。
+"""MI: Storage 工业风格 16x16 像素材质 + 3D 方块模型 + 实体贴图 + 数据资产生成器。
 
 风格对齐 Industrial Continuum Core 0.8.x：
   - 清晰 16x16 工业像素画（左上高光 / 右下暗边、四角铆钉、拉丝/瓦楞金属质感）
@@ -7,24 +7,206 @@
   - 橙色/青蓝接口护角、黄黑工业警示条纹、洁净冰白保温板、防爆装甲墙
   - 为托盘、物料笼、辊筒、分拣器、称重台、扫描门、标桩、存取口生成真实 3D 轮廓模型
 
-运行：python tools/gen_assets.py（确定性输出，重跑安全，不覆盖 lang / loot_table / tags）。
+运行：
+  python tools/gen_assets.py --art    仅生成贴图 / 3D 模型 / blockstates（需 Pillow）
+  python tools/gen_assets.py --data   仅生成 lang / loot_table / mineable tags（无需 Pillow）
+  python tools/gen_assets.py --all    生成全部资产（默认）
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import math
 from pathlib import Path
-from PIL import Image
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
-ASSETS = ROOT / "mi-storage-neoforge" / "src" / "main" / "resources" / "assets" / "mi_storage"
+RES_ROOT = ROOT / "mi-storage-neoforge" / "src" / "main" / "resources"
+ASSETS = RES_ROOT / "assets" / "mi_storage"
+DATA = RES_ROOT / "data" / "mi_storage"
+TAGS_MINEABLE = RES_ROOT / "data" / "minecraft" / "tags" / "block" / "mineable"
 TEX_BLOCK = ASSETS / "textures" / "block"
 TEX_ITEM = ASSETS / "textures" / "item"
 TEX_ENTITY = ASSETS / "textures" / "entity"
 MODELS_BLOCK = ASSETS / "models" / "block"
 MODELS_ITEM = ASSETS / "models" / "item"
 BLOCKSTATES = ASSETS / "blockstates"
+LANG_DIR = ASSETS / "lang"
+LOOT_BLOCKS_DIR = DATA / "loot_table" / "blocks"
+
+CUSTOM_DROP_BLOCKS = {"pallet", "cage"}
+
+# 全部 35 个注册方块（顺序与现有 mineable 标签一致）
+PICKAXE_BLOCKS = [
+    "access_port",
+    "industrial_crate_iron",
+    "industrial_crate_steel",
+    "industrial_crate_stainless",
+    "cage",
+    "rack_controller",
+    "rack_bay",
+    "roller",
+    "sorter",
+    "weigh_scale",
+    "scan_gate",
+    "silo",
+    "vibrator",
+    "yard_stake",
+    "palletizer",
+    "depalletizer",
+    "atm_tank",
+    "berm",
+    "gas_holder",
+    "bulk_silo",
+    "silo_shell",
+    "drive_in_rack",
+    "gravity_rack",
+    "cryo_tank",
+    "sphere_tank",
+    "sphere_shell",
+    "asrs_single",
+    "asrs_double",
+    "cold_room",
+    "cold_panel",
+    "hazard_store",
+    "haz_wall",
+    "miniload",
+    "guide_marker",
+]
+AXE_BLOCKS = ["pallet"]
+ALL_BLOCKS = PICKAXE_BLOCKS[:4] + AXE_BLOCKS + PICKAXE_BLOCKS[4:]
+
+EN_US_LANG: dict[str, str] = {
+    "block.mi_storage.access_port": "Access Port",
+    "block.mi_storage.industrial_crate_iron": "Industrial Crate (Iron)",
+    "block.mi_storage.industrial_crate_steel": "Industrial Crate (Steel)",
+    "block.mi_storage.industrial_crate_stainless": "Industrial Crate (Stainless)",
+    "container.mi_storage.industrial_crate": "Industrial Crate",
+    "mi_storage.lock.hint": "Empty-hand click a slot to lock/unlock it",
+    "block.mi_storage.pallet": "Pallet",
+    "block.mi_storage.cage": "Material Cage",
+    "block.mi_storage.rack_controller": "Pallet Rack Controller",
+    "block.mi_storage.rack_bay": "Pallet Rack Bay",
+    "item.mi_storage.pallet.filled": "Pallet (%s)",
+    "reason.mi_storage.structure_broken": "Structure broken",
+    "gui.mi_storage.rack.summary": "Occupied %s  Free %s  Page %s/%s",
+    "gui.mi_storage.rack.frozen": "Structure invalid - repair with a wrench",
+    "block.mi_storage.roller": "Roller Conveyor",
+    "block.mi_storage.sorter": "Sorter",
+    "block.mi_storage.weigh_scale": "Weigh Scale",
+    "block.mi_storage.scan_gate": "Scan Gate",
+    "entity.mi_storage.forklift": "Pallet Forklift",
+    "item.mi_storage.forklift_spawn_egg": "Pallet Forklift Spawn Egg",
+    "item.mi_storage.agv_spawn_egg": "AGV Spawn Egg",
+    "itemGroup.mi_storage.storage": "Modern Industry: Storage",
+    "entity.mi_storage.agv": "AGV",
+    "block.mi_storage.guide_marker": "AGV Guide Marker",
+    "block.mi_storage.silo": "Silo",
+    "block.mi_storage.vibrator": "Silo Vibrator",
+    "block.mi_storage.yard_stake": "Bulk Yard Stake",
+    "block.mi_storage.palletizer": "Palletizer",
+    "block.mi_storage.depalletizer": "Depalletizer",
+    "block.mi_storage.atm_tank": "Atmospheric Storage Tank",
+    "block.mi_storage.berm": "Fire Berm",
+    "block.mi_storage.gas_holder": "Gas Holder",
+    "block.mi_storage.bulk_silo": "Bulk Silo",
+    "block.mi_storage.silo_shell": "Silo Shell",
+    "block.mi_storage.drive_in_rack": "Drive-In Rack",
+    "block.mi_storage.gravity_rack": "Gravity Flow Rack",
+    "block.mi_storage.cryo_tank": "Cryogenic Tank",
+    "block.mi_storage.sphere_tank": "Spherical Tank",
+    "block.mi_storage.sphere_shell": "Sphere Shell",
+    "block.mi_storage.asrs_single": "Single-Deep AS/RS",
+    "block.mi_storage.asrs_double": "Double-Deep AS/RS",
+    "block.mi_storage.cold_room": "Cold Room Controller",
+    "block.mi_storage.cold_panel": "Cold Insulation Panel",
+    "block.mi_storage.hazard_store": "Hazardous Goods Store",
+    "block.mi_storage.haz_wall": "Hazard Containment Wall",
+    "block.mi_storage.miniload": "Bin Shuttle Rack (Miniload)",
+    "item.mi_storage.label": "Label",
+    "tooltip.mi_storage.label.text": "Label: %s",
+    "tooltip.mi_storage.label.empty": "Blank label (rename in an anvil to set text)",
+    "tooltip.mi_storage.pallet.capacity": "Capacity: %s stacks (%s items)",
+    "tooltip.mi_storage.pallet.loaded": "Loaded with cargo (unstackable)",
+    "tooltip.mi_storage.pallet.hand": "Right-click pallet block with items to load; empty-hand right-click to unload; sneak + empty-hand right-click to pick up",
+    "message.mi_storage.setting_rejected": "Invalid value - previous setting kept",
+    "gui.mi_storage.apply": "Apply",
+    "gui.mi_storage.sorter.rule": "Rule: %s",
+    "gui.mi_storage.sorter.face.straight": "Straight",
+    "gui.mi_storage.sorter.face.left": "Left",
+    "gui.mi_storage.sorter.face.right": "Right",
+    "gui.mi_storage.scan_gate.filter": "Filter",
+    "gui.mi_storage.cold_room.target": "Target °C (-30..10)",
+    "gui.mi_storage.hazard_store.class": "Hazard class",
+}
+
+ZH_CN_LANG: dict[str, str] = {
+    "block.mi_storage.access_port": "存取口",
+    "block.mi_storage.industrial_crate_iron": "工业箱（铁）",
+    "block.mi_storage.industrial_crate_steel": "工业箱（钢）",
+    "block.mi_storage.industrial_crate_stainless": "工业箱（不锈钢）",
+    "container.mi_storage.industrial_crate": "工业箱",
+    "mi_storage.lock.hint": "空手点击槽位可锁定/解锁该格",
+    "block.mi_storage.pallet": "托盘",
+    "block.mi_storage.cage": "物料笼",
+    "block.mi_storage.rack_controller": "托盘货架控制器",
+    "block.mi_storage.rack_bay": "托盘货架段",
+    "item.mi_storage.pallet.filled": "托盘（%s）",
+    "reason.mi_storage.structure_broken": "结构已损坏",
+    "gui.mi_storage.rack.summary": "占用 %s  空闲 %s  第 %s/%s 页",
+    "gui.mi_storage.rack.frozen": "结构失效 —— 需用扳手修复",
+    "block.mi_storage.roller": "辊筒输送线",
+    "block.mi_storage.sorter": "分拣器",
+    "block.mi_storage.weigh_scale": "称重台",
+    "block.mi_storage.scan_gate": "扫描门",
+    "entity.mi_storage.forklift": "托盘叉车",
+    "item.mi_storage.forklift_spawn_egg": "托盘叉车刷怪蛋",
+    "item.mi_storage.agv_spawn_egg": "AGV 生成物品",
+    "itemGroup.mi_storage.storage": "现代工业：仓储",
+    "entity.mi_storage.agv": "AGV",
+    "block.mi_storage.guide_marker": "AGV 地面导引标记",
+    "block.mi_storage.silo": "料仓",
+    "block.mi_storage.vibrator": "料仓振动器",
+    "block.mi_storage.yard_stake": "散料堆场标桩",
+    "block.mi_storage.palletizer": "码垛机",
+    "block.mi_storage.depalletizer": "拆垛机",
+    "block.mi_storage.atm_tank": "常压立式储罐",
+    "block.mi_storage.berm": "防火堤",
+    "block.mi_storage.gas_holder": "气柜",
+    "block.mi_storage.bulk_silo": "大型筒仓",
+    "block.mi_storage.silo_shell": "筒仓外壳",
+    "block.mi_storage.drive_in_rack": "驶入式货架",
+    "block.mi_storage.gravity_rack": "重力货架",
+    "block.mi_storage.cryo_tank": "低温储罐",
+    "block.mi_storage.sphere_tank": "球罐",
+    "block.mi_storage.sphere_shell": "球罐外壳",
+    "block.mi_storage.asrs_single": "立体仓库（单深）",
+    "block.mi_storage.asrs_double": "立体仓库（双深）",
+    "block.mi_storage.cold_room": "冷库控制器",
+    "block.mi_storage.cold_panel": "冷库围护板",
+    "block.mi_storage.hazard_store": "危险品库控制器",
+    "block.mi_storage.haz_wall": "危险品库围护墙",
+    "block.mi_storage.miniload": "料箱穿梭库",
+    "item.mi_storage.label": "标签",
+    "tooltip.mi_storage.label.text": "标签文本：%s",
+    "tooltip.mi_storage.label.empty": "空白标签（可在铁砧中重命名设置文本）",
+    "tooltip.mi_storage.pallet.capacity": "容量：%s 堆（%s 个）",
+    "tooltip.mi_storage.pallet.loaded": "已装载货物（不可堆叠）",
+    "tooltip.mi_storage.pallet.hand": "手持散件右键托盘方块装货；空手右键卸货；潜行+空手右键收回整托",
+    "message.mi_storage.setting_rejected": "输入无效，已保留原设置",
+    "gui.mi_storage.apply": "应用",
+    "gui.mi_storage.sorter.rule": "规则：%s",
+    "gui.mi_storage.sorter.face.straight": "直行",
+    "gui.mi_storage.sorter.face.left": "左转",
+    "gui.mi_storage.sorter.face.right": "右转",
+    "gui.mi_storage.scan_gate.filter": "过滤规则",
+    "gui.mi_storage.cold_room.target": "目标温度 °C（-30..10）",
+    "gui.mi_storage.hazard_store.class": "危险品分类",
+}
 
 # ==================== 基础调色板（对齐 Core 0.8.2） ====================
 C = {
@@ -84,6 +266,8 @@ def shade(col: tuple[int, int, int, int], delta: int) -> tuple[int, int, int, in
 
 
 def new_img(w: int = 16, h: int = 16, bg: tuple[int, int, int, int] = (0, 0, 0, 0)) -> Image.Image:
+    from PIL import Image
+
     return Image.new("RGBA", (w, h), bg)
 
 
@@ -199,7 +383,8 @@ def save_tex(path: Path, img: Image.Image) -> None:
 
 def write_json(path: Path, data: object) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
 
 
 # ==================== 1. 工业箱（铁 / 钢 / 不锈钢） ====================
@@ -1376,7 +1561,51 @@ def make_entities() -> None:
     save_tex(TEX_ENTITY / "agv.png", ag)
 
 
-def main() -> None:
+def make_loot_tables() -> int:
+    count = 0
+    for name in ALL_BLOCKS:
+        if name in CUSTOM_DROP_BLOCKS:
+            continue
+        loot = {
+            "type": "minecraft:block",
+            "pools": [
+                {
+                    "rolls": 1,
+                    "bonus_rolls": 0,
+                    "entries": [
+                        {"type": "minecraft:item", "name": f"mi_storage:{name}"},
+                    ],
+                    "conditions": [
+                        {"condition": "minecraft:survives_explosion"},
+                    ],
+                }
+            ],
+            "random_sequence": f"mi_storage:blocks/{name}",
+        }
+        write_json(LOOT_BLOCKS_DIR / f"{name}.json", loot)
+        count += 1
+    return count
+
+
+def make_mineable_tags() -> None:
+    write_json(TAGS_MINEABLE / "pickaxe.json", {
+        "replace": False,
+        "values": [f"mi_storage:{name}" for name in PICKAXE_BLOCKS],
+    })
+    write_json(TAGS_MINEABLE / "axe.json", {
+        "replace": False,
+        "values": [f"mi_storage:{name}" for name in AXE_BLOCKS],
+    })
+
+
+def make_lang() -> None:
+    write_json(LANG_DIR / "en_us.json", EN_US_LANG)
+    write_json(LANG_DIR / "zh_cn.json", ZH_CN_LANG)
+
+
+def run_art() -> None:
+    from PIL import Image  # noqa: F401 - 确保 --art 模式缺少 Pillow 时立即提示
+
     make_crates()
     make_pallet_and_cage()
     make_access_port()
@@ -1394,6 +1623,34 @@ def main() -> None:
     e_count = len(list(TEX_ENTITY.glob("*.png")))
     m_count = len(list(MODELS_BLOCK.glob("*.json")))
     print(f"美术资产生成完成: {b_count} 张方块贴图, {i_count} 张物品图标, {e_count} 张实体图集, {m_count} 个方块模型")
+
+
+def run_data() -> None:
+    loot_count = make_loot_tables()
+    make_mineable_tags()
+    make_lang()
+    print(
+        f"数据资产生成完成: {loot_count} 个方块战利品表, 2 个挖掘标签 "
+        f"(pickaxe={len(PICKAXE_BLOCKS)}, axe={len(AXE_BLOCKS)}), "
+        f"2 份语言文件 ({len(EN_US_LANG)} 键)"
+    )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="MI: Storage 美术与数据资产生成器")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--art", action="store_true", help="仅生成贴图、3D 模型与 blockstates（需 Pillow）")
+    mode.add_argument("--data", action="store_true", help="仅生成 lang、loot_table 与 mineable 标签（无需 Pillow）")
+    mode.add_argument("--all", action="store_true", help="生成全部资产（默认）")
+    args = parser.parse_args()
+
+    if args.art:
+        run_art()
+    elif args.data:
+        run_data()
+    else:
+        run_art()
+        run_data()
 
 
 if __name__ == "__main__":

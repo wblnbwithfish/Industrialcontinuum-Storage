@@ -36,10 +36,11 @@ public final class RackMenuGameTests {
     // GameTest 反射实例化测试类，构造器必须 public
     public RackMenuGameTests() {}
 
-    /** 摆控制器并返回宿主方块实体。 */
+    /** 摆控制器并返回宿主方块实体（放在 1..5 范围内避免邻居格溢出）。 */
     private static RackControllerBlockEntity placeHost(GameTestHelper helper) {
-        helper.setBlock(BlockPos.ZERO, MiStorageBlocks.RACK_CONTROLLER.get());
-        BlockPos pos = helper.absolutePos(BlockPos.ZERO);
+        BlockPos rel = new BlockPos(2, 1, 2);
+        helper.setBlock(rel, MiStorageBlocks.RACK_CONTROLLER.get());
+        BlockPos pos = helper.absolutePos(rel);
         if (helper.getLevel().getBlockEntity(pos) instanceof RackControllerBlockEntity host) {
             return host;
         }
@@ -63,31 +64,38 @@ public final class RackMenuGameTests {
         helper.assertValueEqual(0, storage.index().occupied(), "初始货架应为空");
 
         java.util.List<io.github.muxue1230.mi.api.storage.StorageEvent> events = new java.util.ArrayList<>();
-        io.github.muxue1230.mi.api.MiApi.storage().addListener(events::add);
-        events.clear();
+        io.github.muxue1230.mi.api.storage.StorageEvent.Listener listener = events::add;
+        io.github.muxue1230.mi.api.MiApi.storage().addListener(listener);
+        try {
+            events.clear();
 
-        RackMenu menu = new RackMenu(0, player.getInventory(), host);
-        menu.setCarriedForTest(pallet.copy());
-        menu.clicked(RackMenu.INSERT_SLOT, 0, ClickType.PICKUP, player);
-        long stores = events.stream()
-                .filter(e -> e.kind() == io.github.muxue1230.mi.api.storage.StorageEvent.Kind.STORE
-                        && host.getBlockPos().equals(e.warehouse())
-                        && id.equals(PalletItem.palletId(e.stack())))
-                .count();
-        helper.assertValueEqual(1L, stores, "GUI 插入整托应推 STORE 事件（仓库坐标=控制器）");
+            RackMenu menu = new RackMenu(0, player.getInventory(), host);
+            menu.setCarriedForTest(pallet.copy());
+            menu.clicked(RackMenu.INSERT_SLOT, 0, ClickType.PICKUP, player);
+            long stores = events.stream()
+                    .filter(e -> e.kind() == io.github.muxue1230.mi.api.storage.StorageEvent.Kind.STORE
+                            && host.getBlockPos().equals(e.warehouse())
+                            && id.equals(PalletItem.palletId(e.stack())))
+                    .count();
+            helper.assertValueEqual(1L, stores, "GUI 插入整托应推 STORE 事件（仓库坐标=控制器）");
 
-        // 三表同步
-        helper.assertValueEqual(1, storage.index().occupied(), "插入后应占用 1 个库位");
-        helper.assertValueEqual(64L, storage.summary().count(Items.IRON_INGOT), "汇总表应增加 64");
-        helper.assertValueEqual(64L, storage.totalCount(), "总量应为 64");
-        PalletRecord stored = registry.get(id);
-        helper.assertTrue(stored != null, "登记簿里应还留着这一托的记录");
-        helper.assertValueEqual(64, stored.count(), "登记簿数量应为 64");
-        int loc = storage.index().get(0) == null ? -1 : 0;
-        helper.assertTrue(loc >= 0 && id.equals(storage.index().get(loc)), "库位应指向该托");
+            // 三表同步
+            helper.assertValueEqual(1, storage.index().occupied(), "插入后应占用 1 个库位");
+            helper.assertValueEqual(64L, storage.summary().count(Items.IRON_INGOT), "汇总表应增加 64");
+            helper.assertValueEqual(64L, storage.totalCount(), "总量应为 64");
+            PalletRecord stored = registry.get(id);
+            helper.assertTrue(stored != null, "登记簿里应还留着这一托的记录");
+            helper.assertValueEqual(64, stored.count(), "登记簿数量应为 64");
+            int loc = storage.index().get(0) == null ? -1 : 0;
+            helper.assertTrue(loc >= 0 && id.equals(storage.index().get(loc)), "库位应指向该托");
 
-        // 物品被消耗
-        helper.assertTrue(menu.getCarried().isEmpty(), "插入成功后手上那 1 个托盘物品应被消耗");
+            // 物品被消耗
+            helper.assertTrue(menu.getCarried().isEmpty(), "插入成功后手上那 1 个托盘物品应被消耗");
+            storage.drain();
+            player.getInventory().clearContent();
+        } finally {
+            io.github.muxue1230.mi.api.MiApi.storage().removeListener(listener);
+        }
         helper.succeed();
     }
 
@@ -110,39 +118,45 @@ public final class RackMenuGameTests {
         helper.assertValueEqual(32L, storage.summary().count(Items.COPPER_INGOT), "汇总表应有 32");
 
         java.util.List<io.github.muxue1230.mi.api.storage.StorageEvent> events = new java.util.ArrayList<>();
-        io.github.muxue1230.mi.api.MiApi.storage().addListener(events::add);
-        events.clear();
+        io.github.muxue1230.mi.api.storage.StorageEvent.Listener listener = events::add;
+        io.github.muxue1230.mi.api.MiApi.storage().addListener(listener);
+        try {
+            events.clear();
 
-        RackMenu menu = new RackMenu(0, player.getInventory(), host);
-        helper.assertValueEqual(0, menu.locAt(0), "第 0 个网格槽应指向第 0 个占用库位");
+            RackMenu menu = new RackMenu(0, player.getInventory(), host);
+            helper.assertValueEqual(0, menu.locAt(0), "第 0 个网格槽应指向第 0 个占用库位");
 
-        menu.clicked(RackMenu.GRID_START, 0, ClickType.PICKUP, player);
-        long retrieves = events.stream()
-                .filter(e -> e.kind() == io.github.muxue1230.mi.api.storage.StorageEvent.Kind.RETRIEVE
-                        && host.getBlockPos().equals(e.warehouse())
-                        && id.equals(PalletItem.palletId(e.stack())))
-                .count();
-        helper.assertValueEqual(1L, retrieves, "GUI 取出整托应推 RETRIEVE 事件（仓库坐标=控制器）");
+            menu.clicked(RackMenu.GRID_START, 0, ClickType.PICKUP, player);
+            long retrieves = events.stream()
+                    .filter(e -> e.kind() == io.github.muxue1230.mi.api.storage.StorageEvent.Kind.RETRIEVE
+                            && host.getBlockPos().equals(e.warehouse())
+                            && id.equals(PalletItem.palletId(e.stack())))
+                    .count();
+            helper.assertValueEqual(1L, retrieves, "GUI 取出整托应推 RETRIEVE 事件（仓库坐标=控制器）");
 
-        // 三表反向
-        helper.assertValueEqual(0, storage.index().occupied(), "取出后库位应释放");
-        helper.assertValueEqual(0L, storage.summary().count(Items.COPPER_INGOT), "汇总表应清零");
-        helper.assertValueEqual(0L, storage.totalCount(), "总量应为 0");
+            // 三表反向
+            helper.assertValueEqual(0, storage.index().occupied(), "取出后库位应释放");
+            helper.assertValueEqual(0L, storage.summary().count(Items.COPPER_INGOT), "汇总表应清零");
+            helper.assertValueEqual(0L, storage.totalCount(), "总量应为 0");
 
-        // 玩家拿到带 UUID 组件的满托物品
-        boolean found = false;
-        UUID got = null;
-        for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
-            ItemStack stack = player.getInventory().getItem(i);
-            UUID stackId = PalletItem.palletId(stack);
-            if (stackId != null) {
-                found = true;
-                got = stackId;
-                break;
+            // 玩家拿到带 UUID 组件的满托物品
+            boolean found = false;
+            UUID got = null;
+            for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
+                ItemStack stack = player.getInventory().getItem(i);
+                UUID stackId = PalletItem.palletId(stack);
+                if (stackId != null) {
+                    found = true;
+                    got = stackId;
+                    break;
+                }
             }
+            helper.assertTrue(found, "玩家背包里应出现满托物品");
+            helper.assertValueEqual(id, got, "返还的托盘物品应带原来的 pallet_id 组件");
+            player.getInventory().clearContent();
+        } finally {
+            io.github.muxue1230.mi.api.MiApi.storage().removeListener(listener);
         }
-        helper.assertTrue(found, "玩家背包里应出现满托物品");
-        helper.assertValueEqual(id, got, "返还的托盘物品应带原来的 pallet_id 组件");
         helper.succeed();
     }
 
@@ -170,6 +184,8 @@ public final class RackMenuGameTests {
         helper.assertTrue(shown.is(MiStorageBlocks.CAGE_ITEM.get()),
                 "占用网格应按登记簿容器显示物料笼，而不是托盘");
         helper.assertValueEqual(id, PalletItem.palletId(shown), "网格槽应带同一 pallet_id");
+        storage.drain();
+        player.getInventory().clearContent();
         helper.succeed();
     }
 
@@ -204,6 +220,8 @@ public final class RackMenuGameTests {
         helper.assertValueEqual(0, menu.page(), "应翻回第 0 页");
         helper.assertTrue(menu.clickMenuButton(player, RackMenu.BUTTON_PREV), "首页再点上一页仍返回 true");
         helper.assertValueEqual(0, menu.page(), "首页再点上一页应夹在 0");
+        host.storage().drain();
+        player.getInventory().clearContent();
         helper.succeed();
     }
 
@@ -228,20 +246,26 @@ public final class RackMenuGameTests {
         }
         helper.assertTrue(player.getInventory().getItem(36).isEmpty(), "盔甲槽应保持空");
         java.util.List<io.github.muxue1230.mi.api.storage.StorageEvent> events = new java.util.ArrayList<>();
-        io.github.muxue1230.mi.api.MiApi.storage().addListener(events::add);
-        events.clear();
+        io.github.muxue1230.mi.api.storage.StorageEvent.Listener listener = events::add;
+        io.github.muxue1230.mi.api.MiApi.storage().addListener(listener);
+        try {
+            events.clear();
 
-        RackMenu menu = new RackMenu(0, player.getInventory(), host);
-        menu.clicked(RackMenu.GRID_START, 0, ClickType.PICKUP, player);
+            RackMenu menu = new RackMenu(0, player.getInventory(), host);
+            menu.clicked(RackMenu.GRID_START, 0, ClickType.PICKUP, player);
 
-        helper.assertValueEqual(1, storage.index().occupied(), "背包满时取货应被拒，库位仍占用");
-        helper.assertValueEqual(32L, storage.summary().count(Items.COPPER_INGOT), "库存不应减少");
-        helper.assertValueEqual(0L, events.stream()
-                        .filter(e -> e.kind() == io.github.muxue1230.mi.api.storage.StorageEvent.Kind.RETRIEVE
-                                && host.getBlockPos().equals(e.warehouse()))
-                        .count(),
-                "被拒的取货不应推 RETRIEVE 事件");
-        player.getInventory().clearContent();
+            helper.assertValueEqual(1, storage.index().occupied(), "背包满时取货应被拒，库位仍占用");
+            helper.assertValueEqual(32L, storage.summary().count(Items.COPPER_INGOT), "库存不应减少");
+            helper.assertValueEqual(0L, events.stream()
+                            .filter(e -> e.kind() == io.github.muxue1230.mi.api.storage.StorageEvent.Kind.RETRIEVE
+                                    && host.getBlockPos().equals(e.warehouse()))
+                            .count(),
+                    "被拒的取货不应推 RETRIEVE 事件");
+            storage.drain();
+            player.getInventory().clearContent();
+        } finally {
+            io.github.muxue1230.mi.api.MiApi.storage().removeListener(listener);
+        }
         helper.succeed();
     }
 }

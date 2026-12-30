@@ -93,6 +93,7 @@ public final class CrateGameTests {
         helper.assertFalse(crate.isLocked(0), "再次点击应解锁");
         helper.assertTrue(crate.canPlaceItem(0, new ItemStack(Items.COPPER_INGOT)),
                 "解锁后应接受任意物品");
+        crate.clearContent();
         helper.succeed();
     }
 
@@ -134,6 +135,7 @@ public final class CrateGameTests {
         helper.assertTrue(restored.isLocked(3), "槽 3 的锁应保留");
         helper.assertValueEqual(Items.IRON_INGOT, restored.lockedItem(3), "锁定的物品应一致");
         helper.assertValueEqual("货架 A-1", restored.label(), "命名牌标签应保留");
+        crate.clearContent();
         helper.succeed();
     }
 
@@ -154,7 +156,7 @@ public final class CrateGameTests {
         GametestWait.waitUntil(helper,
                 () -> DropProbe.count(helper.getLevel(), helper.absolutePos(pos), Items.IRON_INGOT) >= 80L,
                 100, () -> {
-            long total = DropProbe.count(helper.getLevel(), helper.absolutePos(pos), Items.IRON_INGOT);
+            long total = DropProbe.take(helper.getLevel(), helper.absolutePos(pos), Items.IRON_INGOT);
             helper.assertValueEqual(80L, total, "拆除后掉落的铁锭总量应为 80");
             helper.succeed();
         });
@@ -190,6 +192,7 @@ public final class CrateGameTests {
         helper.assertValueEqual(slots * 64, total, "满载总量一致");
         helper.assertValueEqual("满载箱", restored.label(), "标签保留");
         helper.assertFalse(restored.isEmpty(), "读档后不应为空");
+        crate.clearContent();
         helper.succeed();
     }
 
@@ -219,29 +222,41 @@ public final class CrateGameTests {
         BlockPos pushCrateAbs = helper.absolutePos(pushCrateRel);
         BlockPos pullCrateAbs = helper.absolutePos(pullCrateRel);
         java.util.List<io.github.muxue1230.mi.api.storage.StorageEvent> events = new java.util.ArrayList<>();
-        io.github.muxue1230.mi.api.MiApi.storage().addListener(events::add);
-        events.clear();
+        io.github.muxue1230.mi.api.storage.StorageEvent.Listener listener = events::add;
+        io.github.muxue1230.mi.api.MiApi.storage().addListener(listener);
+        try {
+            events.clear();
 
-        // 漏斗每 8 tick 传 1 个，8 个约 64 tick
-        helper.runAfterDelay(100, () -> {
-            CrateBlockEntity pushCrate = (CrateBlockEntity) level.getBlockEntity(pushCrateAbs);
-            helper.assertValueEqual(8, pushCrate.getItem(0).getCount(), "上漏斗应把 8 铁推入工业箱");
-            helper.assertValueEqual(0, pullCrate.getItem(0).getCount(), "下漏斗应从工业箱拉走 8 铁");
-            helper.assertValueEqual(8, pullHopper.getItem(0).getCount(), "下漏斗应装有 8 铁");
-            long stores = events.stream()
-                    .filter(e -> e.kind() == io.github.muxue1230.mi.api.storage.StorageEvent.Kind.STORE
-                            && pushCrateAbs.equals(e.warehouse())
-                            && e.stack().is(Items.IRON_INGOT))
-                    .mapToLong(e -> e.stack().getCount()).sum();
-            long retrieves = events.stream()
-                    .filter(e -> e.kind() == io.github.muxue1230.mi.api.storage.StorageEvent.Kind.RETRIEVE
-                            && pullCrateAbs.equals(e.warehouse())
-                            && e.stack().is(Items.IRON_INGOT))
-                    .mapToLong(e -> e.stack().getCount()).sum();
-            helper.assertValueEqual(8L, stores, "漏斗推入应推 STORE 8（仓库坐标=工业箱）");
-            helper.assertValueEqual(8L, retrieves, "漏斗拉取应推 RETRIEVE 8（仓库坐标=工业箱）");
-            helper.succeed();
-        });
+            // 漏斗每 8 tick 传 1 个，8 个约 64 tick
+            helper.runAfterDelay(100, () -> {
+                try {
+                    CrateBlockEntity pushCrate = (CrateBlockEntity) level.getBlockEntity(pushCrateAbs);
+                    helper.assertValueEqual(8, pushCrate.getItem(0).getCount(), "上漏斗应把 8 铁推入工业箱");
+                    helper.assertValueEqual(0, pullCrate.getItem(0).getCount(), "下漏斗应从工业箱拉走 8 铁");
+                    helper.assertValueEqual(8, pullHopper.getItem(0).getCount(), "下漏斗应装有 8 铁");
+                    long stores = events.stream()
+                            .filter(e -> e.kind() == io.github.muxue1230.mi.api.storage.StorageEvent.Kind.STORE
+                                    && pushCrateAbs.equals(e.warehouse())
+                                    && e.stack().is(Items.IRON_INGOT))
+                            .mapToLong(e -> e.stack().getCount()).sum();
+                    long retrieves = events.stream()
+                            .filter(e -> e.kind() == io.github.muxue1230.mi.api.storage.StorageEvent.Kind.RETRIEVE
+                                    && pullCrateAbs.equals(e.warehouse())
+                                    && e.stack().is(Items.IRON_INGOT))
+                            .mapToLong(e -> e.stack().getCount()).sum();
+                    helper.assertValueEqual(8L, stores, "漏斗推入应推 STORE 8（仓库坐标=工业箱）");
+                    helper.assertValueEqual(8L, retrieves, "漏斗拉取应推 RETRIEVE 8（仓库坐标=工业箱）");
+                    pushCrate.clearContent();
+                    pullHopper.clearContent();
+                    helper.succeed();
+                } finally {
+                    io.github.muxue1230.mi.api.MiApi.storage().removeListener(listener);
+                }
+            });
+        } catch (Throwable t) {
+            io.github.muxue1230.mi.api.MiApi.storage().removeListener(listener);
+            throw t;
+        }
     }
 
     // ---------------- 8. ItemHandler 端口限速 ----------------
@@ -302,57 +317,62 @@ public final class CrateGameTests {
         player.getInventory().clearContent();
 
         java.util.List<io.github.muxue1230.mi.api.storage.StorageEvent> events = new java.util.ArrayList<>();
-        io.github.muxue1230.mi.api.MiApi.storage().addListener(events::add);
-        events.clear();
+        io.github.muxue1230.mi.api.storage.StorageEvent.Listener listener = events::add;
+        io.github.muxue1230.mi.api.MiApi.storage().addListener(listener);
+        try {
+            events.clear();
 
-        CrateMenu menu = new CrateMenu(0, player.getInventory(), crate);
-        // 手持 16 铁左键点空槽：放入箱子 → STORE 16
-        menu.setCarried(iron(16));
-        menu.clicked(0, 0, ClickType.PICKUP, player);
-        helper.assertValueEqual(16, crate.getItem(0).getCount(), "点击后槽 0 应有 16 铁");
-        helper.assertValueEqual(16L, sumEvents(events, abs,
-                io.github.muxue1230.mi.api.storage.StorageEvent.Kind.STORE, Items.IRON_INGOT),
-                "GUI 放入应推 STORE 16");
+            CrateMenu menu = new CrateMenu(0, player.getInventory(), crate);
+            // 手持 16 铁左键点空槽：放入箱子 → STORE 16
+            menu.setCarried(iron(16));
+            menu.clicked(0, 0, ClickType.PICKUP, player);
+            helper.assertValueEqual(16, crate.getItem(0).getCount(), "点击后槽 0 应有 16 铁");
+            helper.assertValueEqual(16L, sumEvents(events, abs,
+                    io.github.muxue1230.mi.api.storage.StorageEvent.Kind.STORE, Items.IRON_INGOT),
+                    "GUI 放入应推 STORE 16");
 
-        // 空手点击锁定格只切换锁定、不改内容 → 不推事件
-        long eventsBefore = events.size();
-        menu.clicked(0, 0, ClickType.PICKUP, player);
-        helper.assertTrue(crate.isLocked(0), "空手点击应锁定槽 0");
-        helper.assertValueEqual(eventsBefore, (long) events.size(), "仅切换锁定不应推存储事件");
-        menu.clicked(0, 0, ClickType.PICKUP, player);
-        helper.assertFalse(crate.isLocked(0), "再点应解锁");
+            // 空手点击锁定格只切换锁定、不改内容 → 不推事件
+            long eventsBefore = events.size();
+            menu.clicked(0, 0, ClickType.PICKUP, player);
+            helper.assertTrue(crate.isLocked(0), "空手点击应锁定槽 0");
+            helper.assertValueEqual(eventsBefore, (long) events.size(), "仅切换锁定不应推存储事件");
+            menu.clicked(0, 0, ClickType.PICKUP, player);
+            helper.assertFalse(crate.isLocked(0), "再点应解锁");
 
-        // 手持物品点击有物品的槽：应正常放入，不能误判空手而切换锁定
-        events.clear();
-        menu.setCarried(iron(16));
-        menu.clicked(0, 0, ClickType.PICKUP, player);
-        helper.assertValueEqual(32, crate.getItem(0).getCount(), "手持 16 铁点击应叠加到 32");
-        helper.assertFalse(crate.isLocked(0), "手持物品点击不应切换锁定");
-        helper.assertValueEqual(16L, sumEvents(events, abs,
-                io.github.muxue1230.mi.api.storage.StorageEvent.Kind.STORE, Items.IRON_INGOT),
-                "手持放入应推 STORE 16");
+            // 手持物品点击有物品的槽：应正常放入，不能误判空手而切换锁定
+            events.clear();
+            menu.setCarried(iron(16));
+            menu.clicked(0, 0, ClickType.PICKUP, player);
+            helper.assertValueEqual(32, crate.getItem(0).getCount(), "手持 16 铁点击应叠加到 32");
+            helper.assertFalse(crate.isLocked(0), "手持物品点击不应切换锁定");
+            helper.assertValueEqual(16L, sumEvents(events, abs,
+                    io.github.muxue1230.mi.api.storage.StorageEvent.Kind.STORE, Items.IRON_INGOT),
+                    "手持放入应推 STORE 16");
 
-        // Shift 点击槽 0：箱子 → 玩家背包 → RETRIEVE 32
-        events.clear();
-        menu.quickMoveStack(player, 0);
-        helper.assertTrue(crate.isEmpty(), "Shift 点击后箱子应清空");
-        helper.assertValueEqual(32L, sumEvents(events, abs,
-                io.github.muxue1230.mi.api.storage.StorageEvent.Kind.RETRIEVE, Items.IRON_INGOT),
-                "GUI Shift 取出应推 RETRIEVE 32");
+            // Shift 点击槽 0：箱子 → 玩家背包 → RETRIEVE 32
+            events.clear();
+            menu.quickMoveStack(player, 0);
+            helper.assertTrue(crate.isEmpty(), "Shift 点击后箱子应清空");
+            helper.assertValueEqual(32L, sumEvents(events, abs,
+                    io.github.muxue1230.mi.api.storage.StorageEvent.Kind.RETRIEVE, Items.IRON_INGOT),
+                    "GUI Shift 取出应推 RETRIEVE 32");
 
-        // 玩家快捷栏放 8 铁，Shift 点击搬入箱子 → STORE 8
-        player.getInventory().clearContent();
-        player.getInventory().setItem(0, iron(8));
-        events.clear();
-        int hotbarMenuSlot = crate.getContainerSize() + 27; // 27 格主背包之后是快捷栏
-        menu.quickMoveStack(player, hotbarMenuSlot);
-        helper.assertValueEqual(8, crate.getItem(0).getCount(), "Shift 点击应把 8 铁搬入箱子");
-        helper.assertValueEqual(8L, sumEvents(events, abs,
-                io.github.muxue1230.mi.api.storage.StorageEvent.Kind.STORE, Items.IRON_INGOT),
-                "GUI Shift 放入应推 STORE 8");
+            // 玩家快捷栏放 8 铁，Shift 点击搬入箱子 → STORE 8
+            player.getInventory().clearContent();
+            player.getInventory().setItem(0, iron(8));
+            events.clear();
+            int hotbarMenuSlot = crate.getContainerSize() + 27; // 27 格主背包之后是快捷栏
+            menu.quickMoveStack(player, hotbarMenuSlot);
+            helper.assertValueEqual(8, crate.getItem(0).getCount(), "Shift 点击应把 8 铁搬入箱子");
+            helper.assertValueEqual(8L, sumEvents(events, abs,
+                    io.github.muxue1230.mi.api.storage.StorageEvent.Kind.STORE, Items.IRON_INGOT),
+                    "GUI Shift 放入应推 STORE 8");
 
-        crate.clearContent();
-        player.getInventory().clearContent();
+            crate.clearContent();
+            player.getInventory().clearContent();
+        } finally {
+            io.github.muxue1230.mi.api.MiApi.storage().removeListener(listener);
+        }
         helper.succeed();
     }
 

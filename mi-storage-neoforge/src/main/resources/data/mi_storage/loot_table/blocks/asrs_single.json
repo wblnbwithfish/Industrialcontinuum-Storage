@@ -1,21 +1,21 @@
 {
-    "type":  "minecraft:block",
-    "pools":  [
-                  {
-                      "rolls":  1,
-                      "bonus_rolls":  0,
-                      "entries":  [
-                                      {
-                                          "type":  "minecraft:item",
-                                          "name":  "mi_storage:asrs_single"
-                                      }
-                                  ],
-                      "conditions":  [
-                                         {
-                                             "condition":  "minecraft:survives_explosion"
-                                         }
-                                     ]
-                  }
-              ],
-    "random_sequence":  "mi_storage:blocks/asrs_single"
+  "type": "minecraft:block",
+  "pools": [
+    {
+      "rolls": 1,
+      "bonus_rolls": 0,
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "mi_storage:asrs_single"
+        }
+      ],
+      "conditions": [
+        {
+          "condition": "minecraft:survives_explosion"
+        }
+      ]
+    }
+  ],
+  "random_sequence": "mi_storage:blocks/asrs_single"
 }

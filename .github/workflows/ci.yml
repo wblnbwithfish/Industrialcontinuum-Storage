@@ -38,6 +38,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Balance consistency checks
+        run: python3 tools/balance_check.py
       - name: Balance, architecture & asset integrity checks
         run: python3 tools/ci_check.py --static
 
@@ -127,10 +129,11 @@ jobs:
       - name: GameTest server
         run: |
           set -o pipefail
+          mkdir -p logs
           run_once() {
             timeout --kill-after=30s 15m \
               ./gradlew syncMiJar :mi-storage-neoforge:runGameTestServer --no-daemon --console=plain \
-              2>&1 | tee gametest.log
+              2>&1 | tee logs/gametest.log
           }
           if run_once; then
             rc=0
@@ -144,10 +147,10 @@ jobs:
           fi
           exit "$rc"
       - name: Verify GameTest full coverage & clean log
-        run: python3 tools/ci_check.py --gametest-log gametest.log
+        run: python3 tools/ci_check.py --gametest-log logs/gametest.log
       - name: GameTest log
         if: failure()
         uses: actions/upload-artifact@v5
         with:
           name: gametest-log
-          path: gametest.log
+          path: logs/gametest.log

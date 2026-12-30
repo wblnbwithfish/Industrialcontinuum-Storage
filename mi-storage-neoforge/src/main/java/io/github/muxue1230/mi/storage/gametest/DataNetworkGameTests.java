@@ -176,8 +176,8 @@ public final class DataNetworkGameTests {
         helper.assertFalse(roller.extract(s -> true, 1, false).isEmpty(), "取出辊筒整托");
         helper.assertTrue(level.destroyBlock(rollerAbs, false), "拆除辊筒应成功");
 
-        // 存取口：DataLabeled + DataPointProvider
-        BlockPos portRel = new BlockPos(6, 1, 2);
+        // 存取口：DataLabeled + DataPointProvider（放在 y=5，避免跨出 1..5 水平边界）
+        BlockPos portRel = new BlockPos(2, 5, 2);
         helper.setBlock(portRel, MiStorageBlocks.ACCESS_PORT.get());
         BlockPos portAbs = helper.absolutePos(portRel);
         helper.assertTrue(level.getBlockEntity(portAbs) instanceof AccessPortBlockEntity, "存取口方块实体应存在");
@@ -201,8 +201,8 @@ public final class DataNetworkGameTests {
         port.clearHandle();
         helper.assertTrue(level.destroyBlock(portAbs, false), "拆除存取口应成功");
 
-        // 称重台 / 扫描门：补 DataLabeled
-        BlockPos weighRel = new BlockPos(6, 1, 4);
+        // 称重台 / 扫描门：补 DataLabeled（放在 y=5，避免跨出 1..5 水平边界）
+        BlockPos weighRel = new BlockPos(4, 5, 2);
         helper.setBlock(weighRel, MiStorageBlocks.WEIGH_SCALE.get());
         BlockPos weighAbs = helper.absolutePos(weighRel);
         helper.assertTrue(level.getBlockEntity(weighAbs) instanceof WeighScaleBlockEntity, "称重台方块实体应存在");
@@ -221,7 +221,7 @@ public final class DataNetworkGameTests {
         helper.assertFalse(weigh.extract(s -> true, 1, false).isEmpty(), "取出称重台整托");
         helper.assertTrue(level.destroyBlock(weighAbs, false), "拆除称重台应成功");
 
-        BlockPos scanRel = new BlockPos(2, 1, 6);
+        BlockPos scanRel = new BlockPos(2, 5, 4);
         helper.setBlock(scanRel, MiStorageBlocks.SCAN_GATE.get());
         BlockPos scanAbs = helper.absolutePos(scanRel);
         helper.assertTrue(level.getBlockEntity(scanAbs) instanceof ScanGateBlockEntity, "扫描门方块实体应存在");

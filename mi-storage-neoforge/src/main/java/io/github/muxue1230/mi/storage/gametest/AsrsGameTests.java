@@ -59,8 +59,8 @@ public final class AsrsGameTests {
         helper.assertValueEqual(6, singleHandler.extractItem(0, 100, false).getCount(), "再取剩余 6 铁");
         helper.assertTrue(Math.abs(single.readControl("OCCUPIED")) < 1e-9, "取空后 OCCUPIED=0");
 
-        // 双深
-        BlockPos doubleRel = new BlockPos(6, 1, 2);
+        // 双深（放在 y=5，避免跨出 1..5 水平边界）
+        BlockPos doubleRel = new BlockPos(2, 5, 2);
         helper.setBlock(doubleRel, MiStorageBlocks.ASRS_DOUBLE.get());
         BlockPos doubleAbs = helper.absolutePos(doubleRel);
         helper.assertTrue(level.getBlockEntity(doubleAbs) instanceof AsrsBlockEntity, "双深立体仓库方块实体应存在");
@@ -126,62 +126,77 @@ public final class AsrsGameTests {
         AsrsBlockEntity be = (AsrsBlockEntity) level.getBlockEntity(abs);
 
         java.util.List<io.github.muxue1230.mi.api.storage.StorageEvent> events = new java.util.ArrayList<>();
-        io.github.muxue1230.mi.api.MiApi.storage().addListener(events::add);
-        events.clear();
-
-        // 入队两个入库任务（FIFO，≤16），每 tick 处理一个
-        helper.assertTrue(be.queueStore(new ItemStack(Items.SAND, 3)), "入队沙 3");
-        helper.assertTrue(be.queueStore(new ItemStack(Items.GRAVEL, 2)), "入队砾石 2");
-        helper.assertTrue(Math.abs(be.readControl("QUEUE") - 2.0) < 1e-9, "QUEUE=2");
-        helper.assertTrue(Math.abs(be.readControl("QUEUE_CAPACITY") - 16.0) < 1e-9, "QUEUE_CAPACITY=16");
-
-        helper.runAfterDelay(4, () -> {
-            helper.assertTrue(Math.abs(be.readControl("QUEUE")) < 1e-9, "队列已清空");
-            helper.assertTrue(Math.abs(be.readControl("OCCUPIED") - 2.0) < 1e-9, "两托已入库");
-            helper.assertTrue(Math.abs(be.readControl("TASKS_DONE") - 2.0) < 1e-9, "完成 2 个任务");
-            helper.assertValueEqual(3, be.count(s -> s.is(Items.SAND)), "库内沙 3");
-            helper.assertValueEqual(2, be.count(s -> s.is(Items.GRAVEL)), "库内砾石 2");
-            long queuedStores = events.stream()
-                    .filter(e -> e.kind() == io.github.muxue1230.mi.api.storage.StorageEvent.Kind.STORE
-                            && abs.equals(e.warehouse()))
-                    .mapToLong(e -> e.stack().getCount()).sum();
-            helper.assertValueEqual(5L, queuedStores, "队列入库任务应推 STORE 事件合计 5（仓库坐标=控制器）");
-
-            // 出库任务：产物进暂存，经 extract 取出；随后入队一个待处理任务并校验存读档
+        io.github.muxue1230.mi.api.storage.StorageEvent.Listener listener = events::add;
+        io.github.muxue1230.mi.api.MiApi.storage().addListener(listener);
+        try {
             events.clear();
-            helper.assertTrue(be.queueExtract(new ItemStack(Items.SAND, 2), 2), "入队出库沙 2");
-            helper.runAfterDelay(3, () -> {
-                helper.assertTrue(Math.abs(be.readControl("OUTPUT") - 2.0) < 1e-9, "暂存 2 沙");
-                helper.assertTrue(Math.abs(be.readControl("TASKS_DONE") - 3.0) < 1e-9, "完成 3 个任务");
-                helper.assertTrue(be.queueStore(new ItemStack(Items.DIRT, 4)), "入队待处理入库任务");
 
-                CompoundTag saved = be.saveWithFullMetadata(level.registryAccess());
-                AsrsBlockEntity copy = new AsrsBlockEntity(abs, MiStorageBlocks.ASRS_SINGLE.get().defaultBlockState());
-                copy.loadWithComponents(saved, level.registryAccess());
-                helper.assertValueEqual(1, copy.asrs().queueSize(), "读档恢复队列 1 个任务");
-                helper.assertValueEqual(Items.DIRT, copy.asrs().peekTask().stack().getItem(), "读档恢复队首物品");
-                helper.assertValueEqual(2, copy.asrs().output().getCount(), "读档恢复出库暂存 2 沙");
-                helper.assertTrue(copy.asrs().completedTasks() == 3L, "读档保留完成计数");
+            // 入队两个入库任务（FIFO，≤16），每 tick 处理一个
+            helper.assertTrue(be.queueStore(new ItemStack(Items.SAND, 3)), "入队沙 3");
+            helper.assertTrue(be.queueStore(new ItemStack(Items.GRAVEL, 2)), "入队砾石 2");
+            helper.assertTrue(Math.abs(be.readControl("QUEUE") - 2.0) < 1e-9, "QUEUE=2");
+            helper.assertTrue(Math.abs(be.readControl("QUEUE_CAPACITY") - 16.0) < 1e-9, "QUEUE_CAPACITY=16");
 
-                ItemStack out = be.extract(s -> s.is(Items.SAND), 2, false);
-                helper.assertValueEqual(2, out.getCount(), "从暂存取出 2 沙");
-                long retrieves = events.stream()
-                        .filter(e -> e.kind() == io.github.muxue1230.mi.api.storage.StorageEvent.Kind.RETRIEVE
-                                && abs.equals(e.warehouse())
-                                && e.stack().is(Items.SAND))
-                        .mapToLong(e -> e.stack().getCount()).sum();
-                helper.assertValueEqual(2L, retrieves, "从出库暂存取货应推 RETRIEVE 2 沙");
-                helper.assertTrue(Math.abs(be.readControl("OUTPUT")) < 1e-9, "暂存清空");
-                helper.assertValueEqual(1, be.count(s -> s.is(Items.SAND)), "库位剩 1 沙");
-                helper.assertValueEqual(2, be.count(s -> s.is(Items.GRAVEL)), "砾石仍 2");
-                // 清空库位与待处理队列，避免用例清理区域时污染全局掉落队列
-                while (be.asrs().queueSize() > 0) {
-                    be.asrs().tickTasks();
+            helper.runAfterDelay(4, () -> {
+                try {
+                    helper.assertTrue(Math.abs(be.readControl("QUEUE")) < 1e-9, "队列已清空");
+                    helper.assertTrue(Math.abs(be.readControl("OCCUPIED") - 2.0) < 1e-9, "两托已入库");
+                    helper.assertTrue(Math.abs(be.readControl("TASKS_DONE") - 2.0) < 1e-9, "完成 2 个任务");
+                    helper.assertValueEqual(3, be.count(s -> s.is(Items.SAND)), "库内沙 3");
+                    helper.assertValueEqual(2, be.count(s -> s.is(Items.GRAVEL)), "库内砾石 2");
+                    long queuedStores = events.stream()
+                            .filter(e -> e.kind() == io.github.muxue1230.mi.api.storage.StorageEvent.Kind.STORE
+                                    && abs.equals(e.warehouse()))
+                            .mapToLong(e -> e.stack().getCount()).sum();
+                    helper.assertValueEqual(5L, queuedStores, "队列入库任务应推 STORE 事件合计 5（仓库坐标=控制器）");
+
+                    // 出库任务：产物进暂存，经 extract 取出；随后入队一个待处理任务并校验存读档
+                    events.clear();
+                    helper.assertTrue(be.queueExtract(new ItemStack(Items.SAND, 2), 2), "入队出库沙 2");
+                    helper.runAfterDelay(3, () -> {
+                        try {
+                            helper.assertTrue(Math.abs(be.readControl("OUTPUT") - 2.0) < 1e-9, "暂存 2 沙");
+                            helper.assertTrue(Math.abs(be.readControl("TASKS_DONE") - 3.0) < 1e-9, "完成 3 个任务");
+                            helper.assertTrue(be.queueStore(new ItemStack(Items.DIRT, 4)), "入队待处理入库任务");
+
+                            CompoundTag saved = be.saveWithFullMetadata(level.registryAccess());
+                            AsrsBlockEntity copy = new AsrsBlockEntity(abs, MiStorageBlocks.ASRS_SINGLE.get().defaultBlockState());
+                            copy.loadWithComponents(saved, level.registryAccess());
+                            helper.assertValueEqual(1, copy.asrs().queueSize(), "读档恢复队列 1 个任务");
+                            helper.assertValueEqual(Items.DIRT, copy.asrs().peekTask().stack().getItem(), "读档恢复队首物品");
+                            helper.assertValueEqual(2, copy.asrs().output().getCount(), "读档恢复出库暂存 2 沙");
+                            helper.assertTrue(copy.asrs().completedTasks() == 3L, "读档保留完成计数");
+
+                            ItemStack out = be.extract(s -> s.is(Items.SAND), 2, false);
+                            helper.assertValueEqual(2, out.getCount(), "从暂存取出 2 沙");
+                            long retrieves = events.stream()
+                                    .filter(e -> e.kind() == io.github.muxue1230.mi.api.storage.StorageEvent.Kind.RETRIEVE
+                                            && abs.equals(e.warehouse())
+                                            && e.stack().is(Items.SAND))
+                                    .mapToLong(e -> e.stack().getCount()).sum();
+                            helper.assertValueEqual(2L, retrieves, "从出库暂存取货应推 RETRIEVE 2 沙");
+                            helper.assertTrue(Math.abs(be.readControl("OUTPUT")) < 1e-9, "暂存清空");
+                            helper.assertValueEqual(1, be.count(s -> s.is(Items.SAND)), "库位剩 1 沙");
+                            helper.assertValueEqual(2, be.count(s -> s.is(Items.GRAVEL)), "砾石仍 2");
+                            // 清空库位与待处理队列，避免用例清理区域时污染全局掉落队列
+                            while (be.asrs().queueSize() > 0) {
+                                be.asrs().tickTasks();
+                            }
+                            while (!be.extract(s -> true, 64, false).isEmpty()) {}
+                            helper.succeed();
+                        } finally {
+                            io.github.muxue1230.mi.api.MiApi.storage().removeListener(listener);
+                        }
+                    });
+                } catch (Throwable t) {
+                    io.github.muxue1230.mi.api.MiApi.storage().removeListener(listener);
+                    throw t;
                 }
-                while (!be.extract(s -> true, 64, false).isEmpty()) {}
-                helper.succeed();
             });
-        });
+        } catch (Throwable t) {
+            io.github.muxue1230.mi.api.MiApi.storage().removeListener(listener);
+            throw t;
+        }
     }
 
     @GameTest(template = TEMPLATE, timeoutTicks = 120)
@@ -198,8 +213,8 @@ public final class AsrsGameTests {
         GametestWait.waitUntil(helper,
                 () -> DropProbe.count(level, abs, Items.SAND) >= 5L
                         && DropProbe.count(level, abs, Items.GRAVEL) >= 3L, 100, () -> {
-            helper.assertValueEqual(5L, DropProbe.count(level, abs, Items.SAND), "拆除掉落沙 5");
-            helper.assertValueEqual(3L, DropProbe.count(level, abs, Items.GRAVEL), "拆除掉落砾石 3");
+            helper.assertValueEqual(5L, DropProbe.take(level, abs, Items.SAND), "拆除掉落沙 5");
+            helper.assertValueEqual(3L, DropProbe.take(level, abs, Items.GRAVEL), "拆除掉落砾石 3");
             helper.succeed();
         });
     }

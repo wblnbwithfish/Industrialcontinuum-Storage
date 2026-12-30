@@ -9,22 +9,22 @@
 |---|---|---|
 | 工业箱（铁/钢/不锈钢） | `mi_storage:industrial_crate_iron` / `_steel` / `_stainless` | 54 / 81 / 108 槽；单物品锁定格；`DataLabeled` |
 | 托盘 / 物料笼 | `mi_storage:pallet` / `mi_storage:cage` | 可放置；托盘 16 堆 / 笼 27 堆；一托一物，满托带 `pallet_id` UUID 组件；人工：手持散件右键方块装货、空手右键卸一组、潜行空手右键收回成物品（保留 pallet_id） |
-| 托盘货架 | `mi_storage:rack_controller` + `mi_storage:rack_bay` | 多方块（1–16 段，每段 8 库位；`rack_bay` 为结构段占位，成型校验待 C1）；库位索引在控制器；当前 interim 控制器固定 128 库位；整库经 `InventoryProvider`(10) 暴露 |
+| 托盘货架 | `mi_storage:rack_controller` + `mi_storage:rack_bay` | 多方块（1–16 段，每段 8 库位；`rack_bay` 为结构段占位）；库位索引在控制器；当前 interim 控制器固定 128 库位（保留至 `mi-api` 为 `newController` 开放 `ControlPoint`/自定义 GUI 钩子），同时通过 `MultiblockRackLookup`（`StructureApi.structureAt`/`logicAt`）按成员或控制器解析已成型多方块 `RackLogic`；整库经 `InventoryProvider`(10) 暴露 |
 | 存取口 | `mi_storage:access_port` | 邻接拉取货架；未绑定关闭；整托/散件分流；`TokenBucket` 限速；人工：手持物品右键送入相邻宿主、空手右键取出一组、潜行空手右键切换进料口/出料口 |
 | 辊筒输送线 | `mi_storage:roller` | 单方块单元级输送：每 tick 前进配置格数，朝前推给相邻辊筒/分拣器/存取口/称重台/扫描门，空位从后侧上游拉取；人工：手持整托右键放上、空手右键取回 |
 | 分拣器 | `mi_storage:sorter` | 按 `label:<子串>` / 物品 id 分向；界面配置规则；人工：手持整托右键放上、潜行空手右键取回 |
-| 称重台 / 扫描门 | `mi_storage:weigh_scale` / `mi_storage:scan_gate` | 称重台红石=填充比例；扫描门读内容/标签、命中过滤发脉冲；人工：手持整托右键放上、空手右键取回（扫描门潜行空手右键） |
+| 称重台 / 扫描门 | `mi_storage:weigh_scale` / `mi_storage:scan_gate` | 称重台红石=填充比例；扫描门读内容/标签，命中过滤发红石脉冲并经 `PlcApi.postEvent` 推送 PLC 事件（`EVENT_SCAN_MATCH=10`）；人工：手持整托右键放上、空手右键取回（扫描门潜行空手右键） |
 | 料仓 + 振动器 | `mi_storage:silo` / `mi_storage:vibrator` | 顶进底出；200 m³ × 4 堆/m³；结拱堵塞，通电振动器疏通（料仓与大型筒仓）；人工：手持散料右键倒入、空手右键铲出一组 |
 | 散料堆场标桩 | `mi_storage:yard_stake` | 两根同高对角标桩圈地（单边 ≤ 64 格，每格 1 m³ = 4 堆）；顶倒侧铲；雨淋湿度默认关；人工：手持散料右键倒入、空手右键铲出一组 |
 | 码垛机 / 拆垛机 | `mi_storage:palletizer` / `mi_storage:depalletizer` | 16 散件槽 + 1 托盘槽；16 堆 = 1024 个 ↔ 整托；拆完回收空托 |
 | 标签物品 | `mi_storage:label` | `label_text` 组件或铁砧重命名；右键贴到工业箱 / 货架控制器 / 托盘记录；空白清除 |
-| 仓储信息系统（S2a/S2b） | `mi_storage:loc_query` / `loc_summary` / `loc_count` / `loc_find` / `loc_reserve` / `loc_commit` / `loc_release` / `loc_put` / `loc_take` | PLC 指令族（带 schema，支持 X/Y/Z、`pos` 或 `LABEL` 经库位数据库解析）；`loc_put`/`loc_take` 为世界内写指令（支持 `SIMULATE` 试算）；真实存取经写侧句柄推送 `STORE`/`RETRIEVE` 存储事件；货架/料仓/堆场实现 `ControlPoint` |
-| 常压储罐 + 防火堤（S2a） | `mi_storage:atm_tank` / `mi_storage:berm` | 单罐单液；容积 500 m³（范围 100–3000）；常压 1 atm，额定 1.2 bar 超压拒收；满罐溢流无堤外泄、成环防火堤拦截（半径 ≤ 8，同层或下一层）；`ControlPoint` |
-| 气柜（S2a） | `mi_storage:gas_holder` | 单柜单气；容积 1000 m³（范围 500–5000）；恒压 1.0 bar 削峰，低于设定压力拒收、满柜超出放散；`ControlPoint` |
+| 仓储信息系统（S2a/S2b） | `mi_storage:loc_query` / `loc_summary` / `loc_count` / `loc_find` / `loc_reserve` / `loc_commit` / `loc_release` / `loc_put` / `loc_take` | PLC 指令族（带 schema，支持 X/Y/Z、`pos` 或 `LABEL` 经库位数据库解析）；`loc_put`/`loc_take` 为世界内写指令（支持 `SIMULATE` 试算）；真实存取推送 `StorageEvent(STORE/RETRIEVE)` 并自动转发为 PLC 事件（支持 `StorageApi.removeListener` 注销）；货架/料仓/堆场等实现 `ControlPoint` |
+| 常压储罐 + 防火堤（S2a） | `mi_storage:atm_tank` / `mi_storage:berm` | 单罐单液；容积 500 m³（范围 100–3000）；常压 1 atm，额定 1.2 bar 超压拒收；满罐溢流无堤外泄、成环防火堤拦截（半径 ≤ 8，同层或下一层）；生存拆除外泄至多 8 格流体源（不足 1 桶余量损失），创造拆除零外泄；`ControlPoint` |
+| 气柜（S2a） | `mi_storage:gas_holder` | 单柜单气；容积 1000 m³（范围 500–5000）；恒压 1.0 bar 削峰，低于设定压力拒收、满柜超出放散；生存拆除气体直接放散（不放液体方块）并清空，创造拆除零放散；`ControlPoint` |
 | 大型筒仓（S2a） | `mi_storage:bulk_silo` / `mi_storage:silo_shell` | 控制器 + 外壳围成圆柱筒仓：外径 5–9、高 8–24；容量 = 净截面 × 高度 × 每 m³ 堆数 × 64；外壳增删时校验成型；细粉结拱由邻接通电振动器疏通；人工：成型后手持散料右键倒入、空手右键铲出一组；`ControlPoint` |
 | 驶入式 / 重力货架（S2a） | `mi_storage:drive_in_rack` / `mi_storage:gravity_rack` | 多巷道高密度：4 巷道 × 深度 8 = 32 托盘库位；FIFO/LIFO 由结构（方块类型）决定：驶入式后进先出、重力式先进先出；人工：手持整托右键入库、空手右键出库；`ControlPoint` |
-| 低温储罐（S3） | `mi_storage:cryo_tank` | 大容量单液：容积 500 m³（范围 200–2000）；持续蒸发损耗 1.0 ‰/s（按存量每 tick 蒸发，累计 BOILED_OFF；需再液化或保冷抵消）；`ControlPoint` |
-| 球罐（S3） | `mi_storage:sphere_tank` / `mi_storage:sphere_shell` | 球心控制器 + 球壳：外径 9–15，容量 = 净容积 m³ × 1000 mB；来料压力 > 安全阀设定压力泄放 10%（VENTED）；> 设计压力上限则本次拒收 + 罐内全部泄放 + 损毁态（RUPTURED，拒收一切来料，手持扳手 `mi:wrench` 右键控制器修复）；`ControlPoint` |
+| 低温储罐（S3） | `mi_storage:cryo_tank` | 大容量单液：容积 500 m³（范围 200–2000）；持续蒸发损耗 1.0 ‰/s（按存量每 tick 蒸发，累计 BOILED_OFF；需再液化或保冷抵消）；生存拆除外泄至多 8 格流体源（不足 1 桶余量损失），创造拆除零外泄；`ControlPoint` |
+| 球罐（S3） | `mi_storage:sphere_tank` / `mi_storage:sphere_shell` | 球心控制器 + 球壳：外径 9–15，容量 = 净容积 m³ × 1000 mB；接入 `VesselSafety`：来料压力 > 安全阀设定压力泄放 10%（VENTED）；> 设计压力上限则本次拒收 + 罐内全部泄放 + 损毁态（RUPTURED，拒收一切来料，手持扳手 `mi:wrench` 右键控制器修复）；生存拆除（含未成型 pending-NBT 存量）外泄至多 8 格流体源并清空，创造拆除零外泄；`ControlPoint` |
 | 立体仓库（S3） | `mi_storage:asrs_single` / `mi_storage:asrs_double` | 堆垛机调度 2 巷道 × 20 列 × 25 层：单深 1000 库位 / 双深 2000 库位；双深优先后排、取后排倒库额外计 2 步；堆垛机磨损容量 200000 次存取（`WearView.Provider`）；FIFO 任务队列 ≤16（出库产物进暂存）；人工：手持物品右键入库、空手右键出库；`ControlPoint` |
 | 冷库（S3） | `mi_storage:cold_room` / `mi_storage:cold_panel` | 围护封闭空间（洪水填充 ≤16384 格，最少 8 格），成型/围护变动时校验；目标温度 -30–10°C（默认 -5°C），每 tick 变 0.1°C；≤4°C 腐烂延缓 0.25 倍；`ControlPoint` |
 | 危险品库（S3） | `mi_storage:hazard_store` / `mi_storage:haz_wall` | 围护封闭空间（洪水填充 ≤16384 格，最少 8 格），成型/围护变动时校验；记录危险品分类标记供可选联动；`ControlPoint` |
@@ -114,9 +114,9 @@
 | 存取口 | 无界面：自动绑定相邻托盘货架，未绑定不工作；整托与散件分别按各自吞吐限速；人工：手持物品右键送入相邻宿主、空手右键取出一组、潜行空手右键切换进料口/出料口 |
 | 称重台 | 无界面：红石比较器输出随所载托盘填充比例变化；人工：手持整托右键放上、空手右键取回 |
 | 人工取放（无管道/PLC 也能玩） | 托盘/物料笼方块：手持散件右键装货、空手右键卸一组、潜行空手右键收回整托物品；辊筒/分拣器/称重台/扫描门/存取口/货架控制器：手持带 `pallet_id` 的整托右键放入（散件拒收）；料仓/堆场/大型筒仓：手持散料（沙/砾/土/黏土/小麦/糖/火药）右键倒入，空手右键铲出一组；驶入式/重力货架/立体仓库：手持整托右键入库，空手右键出库；料箱穿梭库：手持散件右键入库，空手右键取出一组；分拣器/扫描门空手不潜行仍是打开界面 |
-| 储罐（常压 / 气柜 / 低温 / 球罐） | 空桶右键装满 1000 mB 得流体桶；流体桶右键倒入 1000 mB 得空桶；走同一 `FluidHandler`，受容量、单液、压力、纯度约束 |
+| 储罐（常压 / 气柜 / 低温 / 球罐） | 空桶右键装满 1000 mB 得流体桶；流体桶右键倒入 1000 mB 得空桶（走同一 `FluidHandler`，受容量/单液/压力/纯度约束）；生存拆除液体罐（含未成型球罐）在周围外泄至多 8 格流体源并清空（不足 1000 mB 余量损失），气柜直接放散不放液体方块；创造模式拆除均零外泄 |
 | 球罐（损毁态） | 手持 Core 扳手 `mi:wrench` 右键球罐控制器清除 `RUPTURED` 损毁态并恢复收料；非扳手物品不生效 |
-| 叉车 / AGV 生成 | 创造页签 `mi_storage:storage` 内 `mi_storage:forklift_spawn_egg` / `mi_storage:agv_spawn_egg`，右键地面生成；世界内以占位贴图长方体显示 |
+| 叉车 / AGV 生成 | 创造页签 `mi_storage:storage` 内 `mi_storage:forklift_spawn_egg` / `mi_storage:agv_spawn_egg`，右键地面生成；世界内以多部件 3D 模型（64×64 UV 图集）显示 |
 | 叉车 | 普通右键叉车骑乘（沿乘客朝向固定速度前进）；潜行 + 右键叉车：空槽时从叉车紧邻方块里找一托取走（优先玩家朝向侧，找不到再试左右/背面/上下；来源：货架 / 辊筒 / 存取口 / 分拣器 / 称重台 / 码垛机与拆垛机托盘槽 / 地面托盘或物料笼方块），槽内有货时放到紧邻可放位置（跳过被玩家/生物占着的格子；码垛机托盘槽只出不进）；空位放置会生成带同一 `pallet_id` 的地面托盘 / 物料笼方块 |
 | AGV | 普通右键 AGV：手持物品时装货（仅停稳、单堆同物品、上限 64 且不超过物品堆叠上限），空手时把载货卸进背包（背包满则掉在车旁）；行驶中不装卸 |
 | 标签物品 | 右键贴到工业箱 / 货架控制器 / 托盘记录；空白清除 |
@@ -130,6 +130,8 @@ $env:GRADLE_USER_HOME = "<gradle-home>"
 .\gradlew.bat :mi-storage-neoforge:build
 .\gradlew.bat syncMiJar :mi-storage-neoforge:runGameTestServer
 python tools/gen_storage.py
+python tools/gen_assets.py --all
 python tools/gen_manual.py
 python tools/balance_check.py
+python tools/ci_check.py --static
 ```

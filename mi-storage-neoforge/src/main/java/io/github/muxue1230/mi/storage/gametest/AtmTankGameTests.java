@@ -173,8 +173,8 @@ public final class AtmTankGameTests {
         helper.assertValueEqual(0L, tank.tank().spilled(), "有防火堤不外泄");
         helper.assertValueEqual(5000L, tank.tank().containedSpills(), "溢流被防火堤拦下");
 
-        // ---------- 4) 无防火堤：满罐溢流外泄到周围空气 ----------
-        BlockPos relOpen = new BlockPos(9, 1, 3);
+        // ---------- 4) 无防火堤：满罐溢流外泄到周围空气（放在 y=5，避免跨出 1..5 水平边界） ----------
+        BlockPos relOpen = new BlockPos(3, 5, 3);
         AtmTankBlockEntity open = tankAt(helper, relOpen);
         BlockPos openAbs = helper.absolutePos(relOpen);
         IFluidHandler openHandler = level.getCapability(Capabilities.FluidHandler.BLOCK, openAbs, null);
@@ -202,8 +202,8 @@ public final class AtmTankGameTests {
         }
         helper.assertTrue(waterBlocks >= 1, "无防火堤溢流应把水落到罐周围空气中，实际水格=" + waterBlocks);
 
-        // ---------- 5) 堤砌在下一层（y-1）也能识别 ----------
-        BlockPos relLow = new BlockPos(15, 2, 3);
+        // ---------- 5) 堤砌在下一层（y-1）也能识别（放在 y=10，避免与 y=1/5 碰撞） ----------
+        BlockPos relLow = new BlockPos(3, 10, 3);
         AtmTankBlockEntity low = tankAt(helper, relLow);
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
@@ -240,6 +240,22 @@ public final class AtmTankGameTests {
         helper.assertValueEqual(capacity + 5000, overTank.tank().drain(capacity + 5000, false).amount(),
                 "超容量存量可全部抽出");
 
+        // 清理罐内余液与外泄水源，避免区格回收时触发拆罐泄漏
+        tank.tank().drain(capacity, false);
+        open.tank().drain(capacity, false);
+        for (int dy = 0; dy <= 1; dy++) {
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    if (dx == 0 && dz == 0) {
+                        continue;
+                    }
+                    BlockPos pRel = relOpen.offset(dx, dy, dz);
+                    if (level.getBlockState(helper.absolutePos(pRel)).getFluidState().is(Fluids.WATER)) {
+                        helper.setBlock(pRel, Blocks.AIR.defaultBlockState());
+                    }
+                }
+            }
+        }
         helper.succeed();
     }
 

@@ -1,11 +1,28 @@
 # HANDOFF（每次会话结束更新）
 
-- main HEAD: cac7890；本轮工作区改动：包前缀改为 `io.github.muxue1230.mi.storage`（与 Core 同前缀，命名空间仍 `mi_storage`）、
-  mi-api 0.6.0 → 0.8.0、运行期 Core 换 `industrial-continuum-neoforge-0.8.1.jar`；
-  并已推进 S2a：库位数据库 + `LOC_*` 指令族 + `ControlPoint` 接入；常压立式储罐 + 防火堤；气柜；大型筒仓；驶入式/重力货架；
-  S2b 写指令/存储事件；S3 低温储罐、球罐、立体仓库（AS/RS）、冷库/危险品库、料箱穿梭库、AGV（S3 清单全部落地）
-- 绿基线: 228 单测 + 159 gametest + `python tools/balance_check.py`（Core 0.8.1 / mi-api 0.8.0）
-  最新一轮（试玩反馈：叉车像没做完）：`ForkliftEntity.interact` 潜行右键改为按
+- main HEAD: c5f7f6a（Commit 1：`mi-api 0.9.0` / Core `0.8.2` 集成 + 16x16 工业像素画与 3D 方块/实体模型）+ 当前 Milestone 2/3 收口改动（待本地 Commit 2）：包前缀 `io.github.muxue1230.mi.storage`（命名空间 `mi_storage`），`mi-api` 0.8.0 → **0.9.0**、运行期 Core `industrial-continuum-neoforge-0.8.2.jar`（`mods.toml` 要求 `[0.8.2,)`）；并已完成 S2a–S3 全套仓储设施与 `mi-api 0.9.0` 对接、储罐拆除流体清理、全项目四阶段 CI 加固与 GameTest 卫生清理
+- 绿基线: **233 单测（40 个测试类）+ 165 GameTest + `python tools/balance_check.py` + 四阶段 `python tools/ci_check.py`**（Core `0.8.2` / `mi-api 0.9.0`）
+  最新一轮（`mi-api 0.9.0` / Core `0.8.2` 深化收口 + 四类储罐拆除清理 + 资产生成/CI/GameTest 卫生）：
+  - `mi-api 0.9.0` 集成（含 Commit 1 `c5f7f6a` + Milestone 2 深化）：
+    * `SphereTank` 接入 `mi-api 0.9.0` `VesselSafety`（`FixedValve(1.6 bar, 1.3 bar, 100‰)`）统一管理安全阀泄放与超压 `RUPTURED`/修复；
+    * `ScanGateBlockEntity` 命中过滤规则（非 simulate）经 `MiApi.plc().postEvent(new PlcEvent(..., EVENT_SCAN_MATCH = 10, count, itemId))` 推 PLC 事件；`Api090IntegrationGameTests` 验证 `StorageEvent` 自动转发至 PLC/基础控制器、`PlcApi.subscribe`、`StorageApi.removeListener`（幂等返回值）与 `StructureApi` 未加载区块零加载查询；
+    * 多方块货架查询：`MultiblockRackLookup` 经 `StructureApi.structureAt` / `logicAt` 按控制器或任意已加载成员解析已成型 `RackLogic`（不加载未加载区块），接入 `LocSupport` 与 `StorageInventoryProvider`（`MultiblockRackLookupTest` 覆盖空值与边界安全）；
+    * `RackLogic` 补 `onResumed(StructureContext)`（恢复 `storage` 并置 `idle()`，不调用 `ctx.markDirty()`）与 `writeDataPoints(DataPointSink)`（`occupied`/`free`/`slots`/`total`/`kinds`，`storage == null` 时全发 `0L`），`RackLogicTest` 新增两条单测；
+    * **为什么暂保留 `RackControllerBlockEntity` 而不切 `StructureApi.newController`/`trackController`**：经 Core `0.8.2` 字节码核对，`newController` 生成的 `ControllerBlockEntity` 仅实现 `DataLabeled`/`MiConfigurable`，未实现 `ControlPoint`/`DataPointProvider`/`RackHost`/`StorageHost`，且 `ControllerBlock.useWithoutItem` 硬连 Core 内部 `ControllerBlockEntity.menuOpener`（无自定义 `MenuProvider` 钩子）；切换会同时破坏 `RackMenu`、`ControlPoint`/数据网络、~12 套无 `rack_bay` 单放控制器 GameTest 及既有世界 NBT/blockstate 兼容，因此延后至 `mi-api` 为控制器开放 `ControlPoint`/`DataPointProvider`/自定义 GUI 钩子后再行替换；
+  - 四类储罐拆除流体清理：
+    * 逻辑层 `AtmosphericTank` / `GasHolder` / `CryoTank` / `SphereTank` 新增 `dismantle(DropSink)`（`TankDismantleDropSinkTest` 2 条单测）；
+    * 加载器侧新增 `TankDropSink implements DropSink`：液体罐（常压罐/低温罐/球罐）生存拆除在周围已加载可替换位置放置 `min(8, amount / 1000)` 格流体源（不足 1000 mB 余量不落方块，跳过 `fluidState.isEmpty() || fluidState.createLegacyBlock().isAir()` 并与 `AtmTankBlockEntity.spillToWorld()` 对齐该 `isAir()` 护栏）；气柜生存拆除走 `TankDropSink.gasVenting()` 直接放散、不向世界放液体方块；
+    * `SphereTankBlockEntity.dropContents` 在未成型 `tank == null && pending != null` 时先按 `loadKeepingOverflow` 物化再拆除并清 `pending`，防止读档未成型球罐拆罐丢液；四类储罐方块均在 `playerWillDestroy` 创造模式打 `markContentsDropped()` 保证零外泄，并在 `onRemove` 非同类替换时先 `dropContents` 再 `super.onRemove`；新增 `TankDismantleGameTests` 3 条全绿；
+  - 16x16 工业像素美术 + 3D 方块/实体模型：
+    * 新增 `tools/gen_assets.py`（支持 `--art` / `--data` / `--all`，默认 `--all`；`PIL` 惰性导入于 `run_art()` 内部，无 Pillow 也可跑 `--data`），生成 55 张 16x16 工业贴图、3 张 16x16 物品图标、2 张 64x64 4x4 实体图集、39 个方块模型（含 `pallet`/`cage`/`roller`/`sorter`/`weigh_scale`/`scan_gate`/`yard_stake` 真实 3D 模型及 `access_port_in`/`out`、`vibrator_off`/`on` 状态模型）、38 个物品模型、35 个 blockstate、33 个方块战利品表（排除 `pallet`/`cage`）、`mineable/{pickaxe,axe}.json` 与 `en_us`/`zh_cn` 语言文件；
+    * `MiStorageBlocks` 为 `pallet`/`cage` 补 `.noOcclusion()`；`ForkliftRenderer`/`AgvRenderer`/`PlaceholderBoxRenderer` 升级为基于 64x64 4x4 UV 图集的多部件 3D 实体渲染；`ForkliftEntity` 骑乘时同步 `setYRot(rider.getYRot())`；
+    * `tools/gen-placeholder-assets.ps1` 默认仅生成数据资产（`loot_table` / `mineable` 标签 / `lang`）并清理重复战利品列表，仅传 `-ForcePlaceholders` 时才生成占位图与平面模型，不再意外覆盖 16x16 美术与 3D 模型；
+  - 全项目四阶段 CI 加固：
+    * `tools/ci_check.py` 与 `.github/workflows/ci.yml` 对齐 Core `0.8.2`：校验模型 `#key`/parent 贴图引用、战利品表目标方块匹配、结构 JSON 方块 ID 与符号合法性、研究 JSON `icon`/`unlocks` 指向已注册 ID、`MiStorageBlocks`→`ITEMS` 与 `MiStorageBlockEntities` 注册完整性；`--unit-reports` 扫描全部含 `@Test`/`@ParameterizedTest`/`@RepeatedTest` 的类（39→40 类 / 233 用例）；`--jar` 校验 35 方块/物品/实体资产、战利品表、挖掘标签、结构/研究 JSON 与全部关键注册类；`--gametest-log` 全仓扫描 `@GameTest`（165 条）并扩展日志错误/资源加载异常模式；
+  - GameTest 卫生清理：
+    * 补齐 7 个 GameTest 文件共 15 处 `MiApi.storage().addListener(...)` 的 `removeListener` 清理（同步与 `runAfterDelay` 异步路径 `try/finally` + 异常兜底），零监听器泄漏；
+    * 15 个 GameTest 文件内所有原 `rel >= 6` 用例全部收进 `empty` 模板水平 `1..5`（`ZoneRoomGameTests` 5×5×5 围护移至 `(3,3,3)`、`BulkSiloGameTests` `d=5` 移至 `(3,1,3)` 而 `d=7` 缩容用例放高空 `y=10` 并清壳、`SphereTankGameTests` 3 条用例按 `y=14/26/38` 错层并在结束前清球壳），彻底消除邻居格串区风险；
+  上一轮（试玩反馈：叉车像没做完）：`ForkliftEntity.interact` 潜行右键改为按
   `玩家朝向侧 → 左 → 右 → 背面 → 上 → 下` 搜索叉车紧邻方块（空槽取第一处可取的整托 / 有货放第一处可放位置，
   码垛机托盘槽仍只出不进）；放置到空位前跳过被玩家/生物占着的格子（忽略掉落物实体）；
   骑乘保持 `noPhysics = true`（试过开启碰撞，GameTest 世界 tick 暴涨卡死，已回退）；客户端 `interact` 返回 SUCCESS 做挥手预测；
@@ -291,9 +308,9 @@
   注：`survival_one_drop_same_uuid` / `sorter_rule_payload_sets_and_routes` 跨运行持久化残留已修
   （摆方块前清残留 BE/单元、用例自清掉落物；连续两次 GameTest 全绿）
 - 依赖:
-  - mi-api 0.8.0 走 Core 公开 Maven：`https://raw.githubusercontent.com/MuXue1230-owo/IndustrialContinuum/maven`
-  - 运行期 Core 发布包放 `libs/industrial-continuum-neoforge-0.8.1.jar`（`mod_id = mi`，mods.toml 依赖 `mi >= 0.8.0`），
-    `syncMiJar` 同步到 `run/mods`；仓库已迁到 `MuXue1230-owo/IndustrialContinuum`
+  - mi-api **0.9.0** 走 Core 公开 Maven：`https://raw.githubusercontent.com/MuXue1230-owo/IndustrialContinuum/maven`
+  - 运行期 Core 发布包放 `libs/industrial-continuum-neoforge-0.8.2.jar`（`mod_id = mi`，`mods.toml` 依赖 `mi >= 0.8.2`），
+    `syncMiJar` 同步到 `run/mods`；`.github/workflows/ci.yml` 默认拉取 `v0.8.2/industrial-continuum-neoforge-0.8.2.jar`；仓库位于 `MuXue1230-owo/IndustrialContinuum`
 - 本机环境: `JAVA_HOME=D:\6\dependency\jdk-21`，`GRADLE_USER_HOME=D:\6\dependency\gradle-home`
   （其中 `gradle.properties` 配了 `127.0.0.1:7890` 代理 + mojang/mavenCentral 直连白名单）
 - 已完成: WP0–WP4 与 S1 的工业箱、托盘/物料笼、托盘货架、存取口、辊筒线、分拣器、称重台、扫描门、叉车，
@@ -539,14 +556,9 @@
 - `loc_summary` 通用容器分支: `LocSummaryCommand` 对 `Container` 目标用 `getContainerSize()` 作
   `slots`、`free = 容量 - 占用`（此前恒 0），计费同口径；工业箱用例已断言 54/52
 - `loc_count` 通用分支: 输出 `slots` 统一为占用库位数（与货架/StorageHost 分支一致），计费不变
-- 下一步候选: 流体罐（AtmTank/GasHolder/CryoTank/SphereTank）拆除语义待 Core 的 `DropSink.fluid`
-  压力/纯度扩展；进入 S4 设施扩展（PLAN 尚未定义 S4 表）；或等 Core 提供 PLC 事件监听/压力损毁 API
-  （mi-api 0.8.0 `PlcApi` 仅有命令注册/查询，无事件推送入口）；C1 货架多方块薄替换需 Core 暴露
-  StructureLogic 按坐标查询 API（当前 `StructureApi` 无查询入口）
-- 债清单: 编译期 0 警告；RackLogic 委托已由 `RackLogicTest` + G0 `rack_logic_forms` 覆盖；
-  `YardGameTests` 三个用例已用不同高度（1/11/21）避免并行用例互相误配对（标桩配对半径 64 格）；
-  注意：`empty` 模板 1x1x1 的 GameTest 并行格间距实测只有 **模板宽 + 5 = 6 格**（`StructureGridSpawner`
-  按 `bounds.xsize + 5` 排布），相对坐标 rel≥6 会踩进右侧邻居格、rel 1..2 可能被左侧邻居的 rel 7..8 踩到；
-  新用例尽量把相对坐标收在 ≤5（建议 4..5，避开左侧邻居 rel 7..9 的串区；旧用例仍有 rel 6/8/9 属遗留债，
-  曾因新增用例改变网格排布触发 `port_rejected_insert_does_not_burn_tokens` 偶发串区失败），
-  并在开头/结尾清掉自己格子的残留掉落物（见 `DropProbe.take`）
+- 下一步候选: 待 `mi-api` 为 `StructureApi.newController` 开放 `ControlPoint`/`DataPointProvider` 与自定义菜单钩子后，将 `RackControllerBlockEntity` 薄替换/兼容至 `newController`/`trackController`；或推进尚未定义规格的 S4 设施扩展（需先在 `docs/PLAN.md` 明确规格与验收条件）
+- 债清单: 编译期 0 警告；`RackLogic` 委托/`onResumed`/`writeDataPoints` 与 `MultiblockRackLookup` 已由单测 + G0 + `Api090IntegrationGameTests` 覆盖；
+  四类储罐拆除清理（`TankDropSink`）、全 15 处 `StorageApi.removeListener` 清理、15 个 GameTest 文件 `rel 1..5`/纵向错层隔离（含 `SphereTankGameTests` `y=14/26/38` 清壳与 `BulkSiloGameTests` `d=7` 缩容高空清壳）、以及 `tools/gen_assets.py` / `gen-placeholder-assets.ps1` / `ci_check.py` 四阶段校验已全部解决；
+  `YardGameTests` 三个用例仍使用不同高度（1/11/21）避免并行标桩互相误配对（标桩配对半径 64 格）；
+  新写 GameTest 须继续遵守 `empty` 模板水平 `1..5`（并行间距 `bounds.xsize + 5 = 6`）、大于 5 格的多方块结构采用高空 `y >= 10` 错层 + 结束清壳、并在 `try/finally` 内清理监听器（`removeListener`/`Subscription.close`）与掉落物（`DropProbe.take`）；
+  待 Core 补齐 `newController` 外部控制/数据点/菜单钩子后可评估控制器进一步收敛。

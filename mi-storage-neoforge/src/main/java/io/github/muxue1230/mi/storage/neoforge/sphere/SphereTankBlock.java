@@ -96,4 +96,22 @@ public class SphereTankBlock extends BaseEntityBlock {
             tank.revalidateShape();
         }
     }
+
+    @Override
+    public BlockState playerWillDestroy(Level level, BlockPos pos, BlockState state, Player player) {
+        if (!level.isClientSide && player != null && player.isCreative()
+                && level.getBlockEntity(pos) instanceof SphereTankBlockEntity tank) {
+            tank.markContentsDropped();
+        }
+        return super.playerWillDestroy(level, pos, state, player);
+    }
+
+    @Override
+    protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean movedByPiston) {
+        if (!state.is(newState.getBlock()) && !level.isClientSide
+                && level.getBlockEntity(pos) instanceof SphereTankBlockEntity tank) {
+            tank.dropContents(level, pos);
+        }
+        super.onRemove(state, level, pos, newState, movedByPiston);
+    }
 }

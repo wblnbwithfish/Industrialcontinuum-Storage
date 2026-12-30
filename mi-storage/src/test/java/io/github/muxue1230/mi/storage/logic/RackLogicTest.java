@@ -1,5 +1,6 @@
 package io.github.muxue1230.mi.storage.logic;
 
+import io.github.muxue1230.mi.api.machine.DataPointSink;
 import io.github.muxue1230.mi.api.machine.MachineStatus;
 import io.github.muxue1230.mi.api.multiblock.DropSink;
 import io.github.muxue1230.mi.storage.TestPalletStore;
@@ -12,7 +13,9 @@ import net.minecraft.world.level.material.Fluid;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -156,5 +159,71 @@ class RackLogicTest extends McTestBase {
         ItemStack overflow = logic.storage().insert(new ItemStack(Items.IRON_INGOT, 1), false);
         assertEquals(1, overflow.getCount(), "库位已满，多余 1 个应原样返回");
         assertEquals(1024L, logic.storage().totalCount(), "溢出不改变总量");
+    }
+
+    private static final class RecordingDataSink implements DataPointSink {
+        final Map<String, Object> values = new HashMap<>();
+
+        @Override public void put(String key, long value) { values.put(key, value); }
+        @Override public void put(String key, double value) { values.put(key, value); }
+        @Override public void put(String key, boolean value) { values.put(key, value); }
+        @Override public void put(String key, String value) { values.put(key, value); }
+    }
+
+    @Test
+    void writeDataPointsBeforeFormedEmitsZeros() {
+        TestPalletStore store = new TestPalletStore();
+        RecordingSink sink = new RecordingSink();
+        RackLogic logic = newLogic(8, store, sink);
+
+        logic.writeDataPoints(null);
+
+        RecordingDataSink data = new RecordingDataSink();
+        logic.writeDataPoints(data);
+        assertEquals(0L, data.values.get("occupied"));
+        assertEquals(0L, data.values.get("free"));
+        assertEquals(0L, data.values.get("slots"));
+        assertEquals(0L, data.values.get("total"));
+        assertEquals(0L, data.values.get("kinds"));
+    }
+
+    @Test
+    void writeDataPointsAfterFormedAndOnResumedWithoutMarkDirty() {
+        TestPalletStore store = new TestPalletStore();
+        RecordingSink sink = new RecordingSink();
+        RackLogic formed = newLogic(8, store, sink);
+        StubStructureContext formedCtx = new StubStructureContext(2);
+        formed.onFormed(formedCtx);
+        formed.storage().insert(new ItemStack(Items.IRON_INGOT, 100), false);
+        formed.storage().insert(new ItemStack(Items.COPPER_INGOT, 40), false);
+
+        RecordingDataSink formedData = new RecordingDataSink();
+        formed.writeDataPoints(formedData);
+        assertEquals(2L, formedData.values.get("occupied"));
+        assertEquals(14L, formedData.values.get("free"));
+        assertEquals(16L, formedData.values.get("slots"));
+        assertEquals(140L, formedData.values.get("total"));
+        assertEquals(2L, formedData.values.get("kinds"));
+
+        CompoundTag saved = new CompoundTag();
+        formed.save(saved, null);
+
+        RackLogic resumed = newLogic(8, store, sink);
+        resumed.load(saved, null);
+        StubStructureContext resumedCtx = new StubStructureContext(2);
+        resumed.onResumed(resumedCtx);
+
+        assertEquals(0, resumedCtx.dirtyCount(), "onResumed 不得调用 markDirty");
+        assertEquals(MachineStatus.IDLE, resumedCtx.status(), "onResumed 应切到 IDLE");
+        assertNotNull(resumed.storage(), "onResumed 应恢复库位状态");
+        assertEquals(140L, resumed.storage().totalCount(), "onResumed 恢复后库存总量应一致");
+
+        RecordingDataSink resumedData = new RecordingDataSink();
+        resumed.writeDataPoints(resumedData);
+        assertEquals(2L, resumedData.values.get("occupied"));
+        assertEquals(14L, resumedData.values.get("free"));
+        assertEquals(16L, resumedData.values.get("slots"));
+        assertEquals(140L, resumedData.values.get("total"));
+        assertEquals(2L, resumedData.values.get("kinds"));
     }
 }

@@ -1,5 +1,6 @@
 package io.github.muxue1230.mi.storage.logic;
 
+import io.github.muxue1230.mi.api.machine.DataPointSink;
 import io.github.muxue1230.mi.api.multiblock.DropSink;
 import io.github.muxue1230.mi.api.multiblock.StructureContext;
 import io.github.muxue1230.mi.api.multiblock.StructureLogic;
@@ -99,6 +100,32 @@ public final class RackLogic implements StructureLogic {
         ctx.setActive(true);
         ctx.idle();
         ctx.markDirty();
+    }
+
+    @Override
+    public void onResumed(StructureContext ctx) {
+        storageOrCreate(ctx);
+        ctx.idle();
+    }
+
+    @Override
+    public void writeDataPoints(DataPointSink sink) {
+        if (sink == null) {
+            return;
+        }
+        if (storage == null) {
+            sink.put("occupied", 0L);
+            sink.put("free", 0L);
+            sink.put("slots", 0L);
+            sink.put("total", 0L);
+            sink.put("kinds", 0L);
+            return;
+        }
+        sink.put("occupied", (long) storage.index().occupied());
+        sink.put("free", (long) storage.index().free());
+        sink.put("slots", (long) storage.slots());
+        sink.put("total", storage.totalCount());
+        sink.put("kinds", (long) storage.summary().itemKinds());
     }
 
     @Override

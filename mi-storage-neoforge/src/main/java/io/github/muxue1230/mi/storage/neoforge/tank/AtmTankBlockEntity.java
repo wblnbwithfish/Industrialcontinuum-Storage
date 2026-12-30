@@ -45,6 +45,7 @@ public class AtmTankBlockEntity extends BlockEntity implements FluidEndpoint, Co
     private boolean awaitingChunks;
     private int retryDelay = 10;
     private long nextRetryTick;
+    private boolean contentsDropped;
 
     public AtmTankBlockEntity(BlockPos pos, BlockState state) {
         super(MiStorageBlockEntities.ATM_TANK.get(), pos, state);
@@ -55,6 +56,25 @@ public class AtmTankBlockEntity extends BlockEntity implements FluidEndpoint, Co
 
     public AtmosphericTank tank() {
         return tank;
+    }
+
+    /** 标记内容已处理（创造模式破坏不外泄流体时调用）。 */
+    public void markContentsDropped() {
+        contentsDropped = true;
+    }
+
+    /** 拆除储罐时按 {@link TankDropSink} 外泄剩余液体并清空罐内库存。 */
+    public boolean dropContents(Level level, BlockPos pos) {
+        if (contentsDropped) {
+            return false;
+        }
+        contentsDropped = true;
+        if (tank.isEmpty()) {
+            return false;
+        }
+        tank.dismantle(TankDropSink.liquid(level, pos));
+        setChanged();
+        return true;
     }
 
     // ---------------- FluidEndpoint ----------------
@@ -126,7 +146,7 @@ public class AtmTankBlockEntity extends BlockEntity implements FluidEndpoint, Co
             return;
         }
         FluidState fluidState = stored.fluid().defaultFluidState();
-        if (fluidState.isEmpty()) {
+        if (fluidState.isEmpty() || fluidState.createLegacyBlock().isAir()) {
             tank.clearSpilled();
             return;
         }

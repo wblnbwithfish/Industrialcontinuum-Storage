@@ -84,7 +84,7 @@ public final class AgvGameTests {
         ServerLevel level = helper.getLevel();
         BlockPos startRel = new BlockPos(2, 1, 2);
         BlockPos targetRel = new BlockPos(5, 1, 2);
-        BlockPos noMarkerRel = new BlockPos(8, 1, 2);
+        BlockPos noMarkerRel = new BlockPos(3, 1, 4);
         helper.setBlock(startRel, MiStorageBlocks.GUIDE_MARKER.get());
         helper.setBlock(targetRel, MiStorageBlocks.GUIDE_MARKER.get());
         BlockPos startAbs = helper.absolutePos(startRel);
@@ -148,6 +148,7 @@ public final class AgvGameTests {
             helper.assertValueEqual(16, agv.count(s -> s.is(Items.ENDER_PEARL)), "载货 16 末影珍珠");
             helper.assertValueEqual(16, agv.extract(s -> s.is(Items.ENDER_PEARL), 64, false).getCount(),
                     "单次卸货不超过物品堆叠上限");
+            agv.discard();
             helper.succeed();
         });
     }

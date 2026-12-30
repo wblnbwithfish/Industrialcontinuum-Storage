@@ -3,6 +3,7 @@ package io.github.muxue1230.mi.storage.neoforge.tank;
 import com.mojang.serialization.MapCodec;
 import io.github.muxue1230.mi.storage.neoforge.MiStorageBlockEntities;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.BaseEntityBlock;
 import net.minecraft.world.level.block.Block;
@@ -73,5 +74,23 @@ public class AtmTankBlock extends BaseEntityBlock {
         if (!level.isClientSide && level.getBlockEntity(pos) instanceof AtmTankBlockEntity tank) {
             tank.revalidateBerm();
         }
+    }
+
+    @Override
+    public BlockState playerWillDestroy(Level level, BlockPos pos, BlockState state, Player player) {
+        if (!level.isClientSide && player != null && player.isCreative()
+                && level.getBlockEntity(pos) instanceof AtmTankBlockEntity tank) {
+            tank.markContentsDropped();
+        }
+        return super.playerWillDestroy(level, pos, state, player);
+    }
+
+    @Override
+    protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean movedByPiston) {
+        if (!state.is(newState.getBlock()) && !level.isClientSide
+                && level.getBlockEntity(pos) instanceof AtmTankBlockEntity tank) {
+            tank.dropContents(level, pos);
+        }
+        super.onRemove(state, level, pos, newState, movedByPiston);
     }
 }

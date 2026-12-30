@@ -1,21 +1,21 @@
 {
-    "type":  "minecraft:block",
-    "pools":  [
-                  {
-                      "rolls":  1,
-                      "bonus_rolls":  0,
-                      "entries":  [
-                                      {
-                                          "type":  "minecraft:item",
-                                          "name":  "mi_storage:miniload"
-                                      }
-                                  ],
-                      "conditions":  [
-                                         {
-                                             "condition":  "minecraft:survives_explosion"
-                                         }
-                                     ]
-                  }
-              ],
-    "random_sequence":  "mi_storage:blocks/miniload"
+  "type": "minecraft:block",
+  "pools": [
+    {
+      "rolls": 1,
+      "bonus_rolls": 0,
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "mi_storage:miniload"
+        }
+      ],
+      "conditions": [
+        {
+          "condition": "minecraft:survives_explosion"
+        }
+      ]
+    }
+  ],
+  "random_sequence": "mi_storage:blocks/miniload"
 }

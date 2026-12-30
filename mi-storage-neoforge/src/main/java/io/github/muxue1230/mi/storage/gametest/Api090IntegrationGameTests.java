@@ -108,6 +108,11 @@ public final class Api090IntegrationGameTests {
         };
         MiApi.storage().addListener(storageListener);
 
+        Runnable cleanup = () -> {
+            plcSub.close();
+            MiApi.storage().removeListener(storageListener);
+        };
+
         try {
             Method setProgram = ctrlBe.getClass().getMethod("setProgram", String.class);
             Method buildError = ctrlBe.getClass().getMethod("buildError");
@@ -138,59 +143,69 @@ public final class Api090IntegrationGameTests {
                     helper.assertValueEqual(PlcEvent.STORE, plcEvents.get(0).code(), "应为入库事件码 1");
                     helper.assertValueEqual(5, plcEvents.get(0).value(), "入库事件值应为 5");
                     helper.assertValueEqual(1, storageEvents.size(), "StorageEvent 监听器也应收到 1 条");
-                } catch (Throwable t) {
-                    plcSub.close();
-                    MiApi.storage().removeListener(storageListener);
-                    throw t;
-                }
-
-                GametestWait.waitUntil(helper, () -> {
-                    try {
-                        return ((Integer) opening.invoke(valveBe)) == 55;
-                    } catch (ReflectiveOperationException e) {
-                        return false;
-                    }
-                }, 80, () -> {
-                    // 真实经存取口取货 2 件 -> 自动转发为 RETRIEVE(2, 2)
-                    helper.assertValueEqual(2, port.extract(s -> s.is(Items.IRON_INGOT), 2, false).getCount(),
-                            "真实取货 2 件");
-                    helper.assertValueEqual(2, plcEvents.size(), "真实取货应产生第 2 条 PlcEvent");
-                    helper.assertValueEqual(PlcEvent.RETRIEVE, plcEvents.get(1).code(), "应为出库事件码 2");
-                    helper.assertValueEqual(2, plcEvents.get(1).value(), "出库事件值应为 2");
 
                     GametestWait.waitUntil(helper, () -> {
                         try {
-                            return ((Integer) opening.invoke(valveBe)) == 22;
+                            return ((Integer) opening.invoke(valveBe)) == 55;
                         } catch (ReflectiveOperationException e) {
                             return false;
                         }
                     }, 80, () -> {
-                        // 关闭订阅与注销监听（含幂等性校验）：后续操作不再收到通知
-                        plcSub.close();
-                        plcSub.close();
-                        helper.assertTrue(MiApi.storage().removeListener(storageListener),
-                                "removeListener 首次注销应返回 true");
-                        helper.assertFalse(MiApi.storage().removeListener(storageListener),
-                                "removeListener 重复注销应返回 false");
+                        try {
+                            // 真实经存取口取货 2 件 -> 自动转发为 RETRIEVE(2, 2)
+                            helper.assertValueEqual(2, port.extract(s -> s.is(Items.IRON_INGOT), 2, false).getCount(),
+                                    "真实取货 2 件");
+                            helper.assertValueEqual(2, plcEvents.size(), "真实取货应产生第 2 条 PlcEvent");
+                            helper.assertValueEqual(PlcEvent.RETRIEVE, plcEvents.get(1).code(), "应为出库事件码 2");
+                            helper.assertValueEqual(2, plcEvents.get(1).value(), "出库事件值应为 2");
 
-                        int plcBefore = plcEvents.size();
-                        int storageBefore = storageEvents.size();
-                        helper.assertTrue(port.insert(new ItemStack(Items.IRON_INGOT, 1), false).isEmpty(),
-                                "关闭订阅后再补 1 件");
-                        helper.assertValueEqual(plcBefore, plcEvents.size(), "关闭 PlcApi.subscribe 后不再收事件");
-                        helper.assertValueEqual(storageBefore, storageEvents.size(),
-                                "removeListener 后不再收 StorageEvent");
+                            GametestWait.waitUntil(helper, () -> {
+                                try {
+                                    return ((Integer) opening.invoke(valveBe)) == 22;
+                                } catch (ReflectiveOperationException e) {
+                                    return false;
+                                }
+                            }, 80, () -> {
+                                try {
+                                    // 关闭订阅与注销监听（含幂等性校验）：后续操作不再收到通知
+                                    plcSub.close();
+                                    plcSub.close();
+                                    helper.assertTrue(MiApi.storage().removeListener(storageListener),
+                                            "removeListener 首次注销应返回 true");
+                                    helper.assertFalse(MiApi.storage().removeListener(storageListener),
+                                            "removeListener 重复注销应返回 false");
 
-                        // 清理库存避免区域回收污染掉落队列
-                        rack.storage().drain();
-                        helper.succeed();
+                                    int plcBefore = plcEvents.size();
+                                    int storageBefore = storageEvents.size();
+                                    helper.assertTrue(port.insert(new ItemStack(Items.IRON_INGOT, 1), false).isEmpty(),
+                                            "关闭订阅后再补 1 件");
+                                    helper.assertValueEqual(plcBefore, plcEvents.size(), "关闭 PlcApi.subscribe 后不再收事件");
+                                    helper.assertValueEqual(storageBefore, storageEvents.size(),
+                                            "removeListener 后不再收 StorageEvent");
+
+                                    // 清理库存避免区域回收污染掉落队列
+                                    rack.storage().drain();
+                                    helper.succeed();
+                                } finally {
+                                    cleanup.run();
+                                }
+                            });
+                        } catch (Throwable t) {
+                            cleanup.run();
+                            throw t;
+                        }
                     });
-                });
+                } catch (Throwable t) {
+                    cleanup.run();
+                    throw t;
+                }
             });
         } catch (ReflectiveOperationException e) {
-            plcSub.close();
-            MiApi.storage().removeListener(storageListener);
+            cleanup.run();
             helper.fail("反射调用基础控制器失败: " + e);
+        } catch (Throwable t) {
+            cleanup.run();
+            throw t;
         }
     }
 

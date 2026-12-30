@@ -95,6 +95,8 @@ public final class ForkliftGameTests {
         // 守恒：全链路只有一个单元
         int total = (from.isEmpty() ? 0 : 1) + (forklift.isEmpty() ? 0 : 1) + (to.isEmpty() ? 0 : 1);
         helper.assertValueEqual(1, total, "守恒：源+叉车+目标 始终只有 1 个整托");
+        to.extract(s -> true, 1, false);
+        forklift.discard();
         helper.succeed();
     }
 
@@ -120,50 +122,56 @@ public final class ForkliftGameTests {
         helper.assertValueEqual(96L, storage.summary().count(Items.IRON_INGOT), "summary 应记 96");
 
         java.util.List<io.github.muxue1230.mi.api.storage.StorageEvent> events = new java.util.ArrayList<>();
-        io.github.muxue1230.mi.api.MiApi.storage().addListener(events::add);
-        events.clear();
+        io.github.muxue1230.mi.api.storage.StorageEvent.Listener listener = events::add;
+        io.github.muxue1230.mi.api.MiApi.storage().addListener(listener);
+        try {
+            events.clear();
 
-        // 架 → 车
-        helper.assertTrue(forklift.pickFrom(level, hostAbs), "应从货架取到整托");
-        helper.assertValueEqual(0, storage.index().occupied(), "取走后库位应释放");
-        helper.assertValueEqual(0L, storage.summary().count(Items.IRON_INGOT), "汇总表应清零");
-        helper.assertValueEqual(id, PalletItem.palletId(forklift.unit()),
-                "叉车上的托盘 UUID 应与原托一致");
-        helper.assertTrue(registry.get(id) != null, "登记簿记录应保留");
-        long retrieves = events.stream()
-                .filter(e -> e.kind() == io.github.muxue1230.mi.api.storage.StorageEvent.Kind.RETRIEVE
-                        && hostAbs.equals(e.warehouse())
-                        && id.equals(PalletItem.palletId(e.stack())))
-                .count();
-        helper.assertValueEqual(1L, retrieves, "叉车取整托应推 RETRIEVE 事件（仓库坐标=控制器）");
+            // 架 → 车
+            helper.assertTrue(forklift.pickFrom(level, hostAbs), "应从货架取到整托");
+            helper.assertValueEqual(0, storage.index().occupied(), "取走后库位应释放");
+            helper.assertValueEqual(0L, storage.summary().count(Items.IRON_INGOT), "汇总表应清零");
+            helper.assertValueEqual(id, PalletItem.palletId(forklift.unit()),
+                    "叉车上的托盘 UUID 应与原托一致");
+            helper.assertTrue(registry.get(id) != null, "登记簿记录应保留");
+            long retrieves = events.stream()
+                    .filter(e -> e.kind() == io.github.muxue1230.mi.api.storage.StorageEvent.Kind.RETRIEVE
+                            && hostAbs.equals(e.warehouse())
+                            && id.equals(PalletItem.palletId(e.stack())))
+                    .count();
+            helper.assertValueEqual(1L, retrieves, "叉车取整托应推 RETRIEVE 事件（仓库坐标=控制器）");
 
-        // 车 → 架
-        helper.assertTrue(forklift.placeInto(level, hostAbs), "应能放回货架");
-        helper.assertValueEqual(1, storage.index().occupied(), "放回后占用 1 库位");
-        helper.assertValueEqual(96L, storage.summary().count(Items.IRON_INGOT), "summary 应恢复 96");
-        helper.assertValueEqual(96L, storage.totalCount(), "总量应恢复 96");
-        helper.assertTrue(forklift.isEmpty(), "放回后叉车应为空");
-        long stores = events.stream()
-                .filter(e -> e.kind() == io.github.muxue1230.mi.api.storage.StorageEvent.Kind.STORE
-                        && hostAbs.equals(e.warehouse())
-                        && id.equals(PalletItem.palletId(e.stack())))
-                .count();
-        helper.assertValueEqual(1L, stores, "叉车放整托应推 STORE 事件（仓库坐标=控制器）");
-        PalletRecord back = registry.get(id);
-        helper.assertTrue(back != null, "登记簿记录应仍在");
-        helper.assertValueEqual(96, back.count(), "登记簿数量应仍为 96");
+            // 车 → 架
+            helper.assertTrue(forklift.placeInto(level, hostAbs), "应能放回货架");
+            helper.assertValueEqual(1, storage.index().occupied(), "放回后占用 1 库位");
+            helper.assertValueEqual(96L, storage.summary().count(Items.IRON_INGOT), "summary 应恢复 96");
+            helper.assertValueEqual(96L, storage.totalCount(), "总量应恢复 96");
+            helper.assertTrue(forklift.isEmpty(), "放回后叉车应为空");
+            long stores = events.stream()
+                    .filter(e -> e.kind() == io.github.muxue1230.mi.api.storage.StorageEvent.Kind.STORE
+                            && hostAbs.equals(e.warehouse())
+                            && id.equals(PalletItem.palletId(e.stack())))
+                    .count();
+            helper.assertValueEqual(1L, stores, "叉车放整托应推 STORE 事件（仓库坐标=控制器）");
+            PalletRecord back = registry.get(id);
+            helper.assertTrue(back != null, "登记簿记录应仍在");
+            helper.assertValueEqual(96, back.count(), "登记簿数量应仍为 96");
 
-        // 物料笼整笼进架 / 叉车取放应保留笼身份与 27 堆容量
-        helper.assertTrue(storage.extractPallet(0) != null, "清空原托盘库位");
-        UUID cageId = registry.create(Items.GOLD_INGOT, 864, null, MiStorageBlocks.CAGE_ITEM.get(), 27);
-        helper.assertTrue(storage.insertPallet(registry.get(cageId)) >= 0, "物料笼可上架");
-        helper.assertTrue(forklift.pickFrom(level, hostAbs), "应从货架取到物料笼");
-        helper.assertTrue(forklift.unit().is(MiStorageBlocks.CAGE_ITEM.get()), "取回仍是物料笼而非托盘");
-        helper.assertTrue(forklift.placeInto(level, hostAbs), "物料笼应能放回");
-        helper.assertTrue(storage.extractPallet(0) != null, "可整笼取出");
-        PalletRecord cage = registry.get(cageId);
-        helper.assertTrue(cage.container() == MiStorageBlocks.CAGE_ITEM.get() && cage.capacityStacks() == 27,
-                "登记簿保留笼容器与 27 堆");
+            // 物料笼整笼进架 / 叉车取放应保留笼身份与 27 堆容量
+            helper.assertTrue(storage.extractPallet(0) != null, "清空原托盘库位");
+            UUID cageId = registry.create(Items.GOLD_INGOT, 864, null, MiStorageBlocks.CAGE_ITEM.get(), 27);
+            helper.assertTrue(storage.insertPallet(registry.get(cageId)) >= 0, "物料笼可上架");
+            helper.assertTrue(forklift.pickFrom(level, hostAbs), "应从货架取到物料笼");
+            helper.assertTrue(forklift.unit().is(MiStorageBlocks.CAGE_ITEM.get()), "取回仍是物料笼而非托盘");
+            helper.assertTrue(forklift.placeInto(level, hostAbs), "物料笼应能放回");
+            helper.assertTrue(storage.extractPallet(0) != null, "可整笼取出");
+            PalletRecord cage = registry.get(cageId);
+            helper.assertTrue(cage.container() == MiStorageBlocks.CAGE_ITEM.get() && cage.capacityStacks() == 27,
+                    "登记簿保留笼容器与 27 堆");
+        } finally {
+            io.github.muxue1230.mi.api.MiApi.storage().removeListener(listener);
+        }
+        forklift.discard();
         helper.succeed();
     }
 
@@ -195,6 +203,7 @@ public final class ForkliftGameTests {
             java.util.UUID dropped = PalletItem.palletId(item.getItem());
             if (pid.equals(dropped)) {
                 found = true;
+                item.discard();
             }
         }
         helper.assertTrue(found, "掉出的物品应是带原 pallet_id 的那个整托");
@@ -289,6 +298,7 @@ public final class ForkliftGameTests {
         helper.assertTrue(level.getBlockState(emptyAbs).isAir(), "取走后空位");
         helper.assertTrue(forklift.placeInto(level, emptyAbs), "空笼放回地面");
         helper.assertTrue(level.getBlockState(emptyAbs).is(MiStorageBlocks.CAGE.get()), "放回后仍是物料笼方块");
+        forklift.discard();
         helper.succeed();
     }
 
@@ -335,6 +345,7 @@ public final class ForkliftGameTests {
         helper.assertTrue(forklift.pickFrom(level, palAbs), "应从码垛机托盘槽取出产出整托");
         helper.assertValueEqual(id2, PalletItem.palletId(forklift.unit()), "取出的产出整托保留 pallet_id");
         helper.assertTrue(palletizer.palletSlot().isEmpty(), "取走后码垛机托盘槽为空");
+        forklift.discard();
         helper.succeed();
     }
 
