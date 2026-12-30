@@ -23,7 +23,7 @@
 | 气柜（S2a） | `mi_storage:gas_holder` | 单柜单气；容积 1000 m³（范围 500–5000）；恒压 1.0 bar 削峰，低于设定压力拒收、满柜超出放散；生存拆除气体直接放散（不放液体方块）并清空，创造拆除零放散；`ControlPoint` |
 | 大型筒仓（S2a） | `mi_storage:bulk_silo` / `mi_storage:silo_shell` | 控制器 + 外壳围成圆柱筒仓：外径 5–9、高 8–24；容量 = 净截面 × 高度 × 每 m³ 堆数 × 64；外壳增删时校验成型；细粉结拱由邻接通电振动器疏通；人工：成型后手持散料右键倒入、空手右键铲出一组；`ControlPoint` |
 | 驶入式 / 重力货架（S2a） | `mi_storage:drive_in_rack` / `mi_storage:gravity_rack` | 多巷道高密度：4 巷道 × 深度 8 = 32 托盘库位；FIFO/LIFO 由结构（方块类型）决定：驶入式后进先出、重力式先进先出；人工：手持整托右键入库、空手右键出库；`ControlPoint` |
-| 低温储罐（S3） | `mi_storage:cryo_tank` | 大容量单液：容积 500 m³（范围 200–2000）；接入 NeoForge FE 保冷（缓冲 10000 FE，有液时消耗 40 FE/tick 主动保冷抑制蒸发，空罐不耗电）；无电时按 1.0 ‰/s 持续蒸发（累计 BOILED_OFF）；生存拆除外泄至多 8 格流体源（不足 1 桶余量损失），创造拆除零外泄；`ControlPoint` |
+| 低温储罐（S3） | `mi_storage:cryo_tank` | 大容量单液：容积 500 m³（范围 200–2000）；接入 MI 原生 `EnergyPort` 保冷（LV 400 V、`CurrentType.ANY`，缓冲 25000 J，有液时消耗 2000 W / 100 J/tick 主动保冷抑制蒸发，空罐不耗能；不暴露 FE，外部 FE 互通由主模组并网变流器负责）；无电时按 1.0 ‰/s 持续蒸发（累计 BOILED_OFF）；生存拆除外泄至多 8 格流体源（不足 1 桶余量损失），创造拆除零外泄；`ControlPoint` |
 | 球罐（S3） | `mi_storage:sphere_tank` / `mi_storage:sphere_shell` | 球心控制器 + 球壳：外径 9–15，容量 = 净容积 m³ × 1000 mB；接入 `VesselSafety`：来料压力 > 安全阀设定压力泄放 10%（VENTED）；> 设计压力上限则本次拒收 + 罐内全部泄放 + 损毁态（RUPTURED，拒收一切来料，手持扳手 `mi:wrench` 右键控制器修复）；生存拆除（含未成型 pending-NBT 存量）外泄至多 8 格流体源并清空，创造拆除零外泄；`ControlPoint` |
 | 立体仓库（S3） | `mi_storage:asrs_single` / `mi_storage:asrs_double` | 堆垛机调度 2 巷道 × 20 列 × 25 层：单深 1000 库位 / 双深 2000 库位；双深优先后排、取后排倒库额外计 2 步；堆垛机磨损容量 200000 次存取（`WearView.Provider`），磨完后暂停入/出/移库与队列推进（保留队列不丢货），手持 `mi:wrench` 右键修复；FIFO 任务队列 ≤16（出库产物进暂存）；人工：手持物品右键入库、空手右键出库；`ControlPoint` |
 | 冷库（S3） | `mi_storage:cold_room` / `mi_storage:cold_panel` | 围护封闭空间（洪水填充 ≤16384 格，最少 8 格），成型/围护变动时校验；目标温度 -30–10°C（默认 -5°C），每 tick 变 0.1°C；≤4°C 腐烂延缓 0.25 倍；`ControlPoint` |
@@ -48,7 +48,7 @@
 | 料仓容积 / 每 m³ 堆数 | 200 m³ / 4 堆/m³ |
 | 常压储罐容积 / 额定压力 | 500 m³（100–3000）/ 1.2 bar |
 | 气柜容积 / 设定压力 | 1000 m³（500–5000）/ 1.0 bar |
-| 低温储罐容积 / 蒸发率 / 保冷耗能 | 500 m³（200–2000）/ 1.0 ‰/s / 40 FE/tick（缓冲 10000 FE） |
+| 低温储罐容积 / 蒸发率 / 保冷功率 | 500 m³（200–2000）/ 1.0 ‰/s / 2000 W（100 J/tick，缓冲 25000 J） |
 | 球罐外径 / 压力上限 / 安全阀 | 9–15 格 / 1.6 bar / 1.3 bar |
 | 立体仓库巷道 / 列 / 层 | 2 / 20 / 25（单深 1000 库位，双深 2000 库位） |
 | 立体仓库堆垛机磨损容量 | 200000 次存取（每次真实入库/出库/移库 +1，模拟不计） |
@@ -73,9 +73,9 @@
 | 料仓环境湿度（%） | 0 | 0 |
 | 堆场雨淋湿度（%） | 0 | 0 |
 | 低温储罐蒸发率（‰/s） | 2.0 | 1.0 |
-| 低温储罐保冷耗能（FE/tick） | 40 | 40 |
+| 低温储罐保冷功率（W） | 2000 | 2000 |
 
-> 耗能：S1 设施无 FE 耗能设备；S3 低温储罐接入 NeoForge FE 主动保冷（空罐休眠不耗电）。
+> 耗能：S1 设施无耗能设备；S3 低温储罐接入 MI 原生 `EnergyPort`（J / W，LV 400 V，`CurrentType.ANY`，空罐休眠不耗能）；不暴露 FE，外部 FE 互通由主模组 `mi:grid_tie_converter` 负责。
 
 ## 3. 数值三档预设
 
@@ -97,7 +97,7 @@
 | `drops.stacksPerTick` | 8 | 拆除掉落每 tick 最多堆数（仅 custom） |
 | `atm_tank.capacityCubicMeters` / `maxPressureBar` | 500 / 1.2 | 常压储罐容积与额定压力（仅 custom） |
 | `gas_holder.capacityCubicMeters` / `pressureBar` | 1000 / 1.0 | 气柜容积与恒压设定（仅 custom） |
-| `cryo_tank.capacityCubicMeters` / `boilOffPermillePerSecond` / `coolingFePerTick` | 500 / 1.0 / 40 | 低温储罐容积、蒸发率与保冷耗能（仅 custom） |
+| `cryo_tank.capacityCubicMeters` / `boilOffPermillePerSecond` / `coolingPowerWatts` | 500 / 1.0 / 2000 | 低温储罐容积、蒸发率与保冷功率（仅 custom） |
 
 ## 4. 交互与界面（S1–S3）
 

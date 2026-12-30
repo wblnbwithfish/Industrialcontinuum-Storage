@@ -1,5 +1,9 @@
 package io.github.muxue1230.mi.storage.gametest;
 
+import io.github.muxue1230.mi.api.energy.CurrentType;
+import io.github.muxue1230.mi.api.energy.EnergyMedium;
+import io.github.muxue1230.mi.api.energy.EnergyPort;
+import io.github.muxue1230.mi.api.energy.VoltageTier;
 import io.github.muxue1230.mi.api.machine.DataPointSink;
 import io.github.muxue1230.mi.storage.logic.CryoTank;
 import io.github.muxue1230.mi.storage.neoforge.MiStorageBlocks;
@@ -13,7 +17,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.material.Fluids;
 import net.neoforged.neoforge.capabilities.Capabilities;
-import net.neoforged.neoforge.energy.IEnergyStorage;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -92,7 +95,7 @@ public final class CryoTankGameTests {
     }
 
     @GameTest(template = TEMPLATE, timeoutTicks = 200)
-    public void cryo_tank_active_cooling_uses_fe_and_suppresses_boil_off(GameTestHelper helper) {
+    public void cryo_tank_active_cooling_uses_energy_port_and_suppresses_boil_off(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos rel = new BlockPos(2, 1, 2);
         helper.setBlock(rel, MiStorageBlocks.CRYO_TANK.get());
@@ -100,46 +103,57 @@ public final class CryoTankGameTests {
         helper.assertTrue(level.getBlockEntity(abs) instanceof CryoTankBlockEntity, "低温储罐方块实体应存在");
         CryoTankBlockEntity be = (CryoTankBlockEntity) level.getBlockEntity(abs);
 
-        IEnergyStorage energy = level.getCapability(Capabilities.EnergyStorage.BLOCK, abs, Direction.NORTH);
-        helper.assertTrue(energy != null, "应暴露 EnergyStorage 能力");
-        helper.assertTrue(energy.canReceive(), "EnergyStorage 应可接收 FE");
-        helper.assertFalse(energy.canExtract(), "EnergyStorage 不应可抽出 FE");
-        helper.assertValueEqual(CryoTank.DEFAULT_ENERGY_CAPACITY, energy.getMaxEnergyStored(), "FE 容量应为默认 10000");
+        // 不暴露 NeoForge FE 能力（FE 转换由主模组 mi:grid_tie_converter 负责）
+        helper.assertTrue(level.getCapability(Capabilities.EnergyStorage.BLOCK, abs, Direction.NORTH) == null,
+                "低温储罐不应暴露 NeoForge FE 能力");
+
+        helper.assertTrue(be instanceof EnergyPort, "CryoTankBlockEntity 应实现 MI EnergyPort");
+        EnergyPort port = be;
+        helper.assertValueEqual(EnergyMedium.ELECTRIC, port.medium(), "EnergyPort 介质应为 ELECTRIC");
+        helper.assertValueEqual(VoltageTier.LV, port.tier(), "EnergyPort 电压等级应为 LV");
+        helper.assertValueEqual(CurrentType.ANY, port.currentType(), "EnergyPort 电流类型应为 ANY");
+        helper.assertValueEqual(0L, port.available(), "EnergyPort 不应向外输出能量");
+        helper.assertValueEqual(0L, port.extract(100L, false), "EnergyPort extract 应返回 0");
+        helper.assertValueEqual(CryoTank.DEFAULT_ENERGY_CAPACITY_JOULES, port.acceptable(), "焦耳容量应为默认 25000 J");
 
         IFluidHandler fluidHandler = level.getCapability(Capabilities.FluidHandler.BLOCK, abs, Direction.NORTH);
         helper.assertTrue(fluidHandler != null, "应暴露 FluidHandler 能力");
 
-        // 空罐充入 2000 FE 并等待 10 tick：空罐不耗电且不激活保冷
-        helper.assertValueEqual(2000, energy.receiveEnergy(2000, false), "空罐充入 2000 FE");
+        // 空罐充入 5000 J 并等待 10 tick：空罐不耗能且不激活保冷
+        helper.assertValueEqual(5000L, port.insert(5000L, false), "空罐充入 5000 J");
         helper.runAfterDelay(10, () -> {
-            helper.assertValueEqual(2000, energy.getEnergyStored(), "空罐等待后不耗电");
+            helper.assertValueEqual(5000L, be.tank().energyStoredJoules(), "空罐等待后不耗能");
             helper.assertTrue(Math.abs(be.readControl("ACTIVE_COOLING")) < 1e-9, "空罐 ACTIVE_COOLING=0");
-            helper.assertTrue(Math.abs(be.readControl("ENERGY") - 2000.0) < 1e-9, "ENERGY=2000");
-            helper.assertTrue(Math.abs(be.readControl("ENERGY_CAPACITY") - CryoTank.DEFAULT_ENERGY_CAPACITY) < 1e-9,
-                    "ENERGY_CAPACITY=10000");
+            helper.assertTrue(Math.abs(be.readControl("ENERGY") - 5000.0) < 1e-9, "ENERGY=5000");
+            helper.assertTrue(Math.abs(be.readControl("ENERGY_CAPACITY") - CryoTank.DEFAULT_ENERGY_CAPACITY_JOULES) < 1e-9,
+                    "ENERGY_CAPACITY=25000");
+            helper.assertTrue(Math.abs(be.readControl("COOLING_POWER") - CryoTank.DEFAULT_COOLING_POWER_WATTS) < 1e-9,
+                    "COOLING_POWER=2000");
 
-            // 补足到 4000 FE 并注入 10000 mB 水，等 40 tick 校验零蒸发与耗电
-            helper.assertValueEqual(2000, energy.receiveEnergy(2000, false), "再充入 2000 FE");
-            int energyBefore = energy.getEnergyStored();
-            int coolingPerTick = be.tank().coolingFePerTick();
-            helper.assertTrue(coolingPerTick > 0, "默认保冷耗能应 > 0");
+            // 补足到 10000 J 并注入 10000 mB 水，等 40 tick 校验零蒸发与焦耳消耗
+            helper.assertValueEqual(5000L, port.insert(5000L, false), "再充入 5000 J");
+            long energyBefore = be.tank().energyStoredJoules();
+            long coolingPerTick = be.tank().coolingEnergyPerTick();
+            helper.assertTrue(coolingPerTick > 0L, "默认每 tick 保冷耗能应 > 0 J");
             helper.assertValueEqual(10_000,
                     fluidHandler.fill(new FluidStack(Fluids.WATER, 10_000), IFluidHandler.FluidAction.EXECUTE),
                     "注水 10000 mB");
 
             helper.runAfterDelay(40, () -> {
-                int energyAfter = energy.getEnergyStored();
-                int consumed = energyBefore - energyAfter;
+                long energyAfter = be.tank().energyStoredJoules();
+                long consumed = energyBefore - energyAfter;
                 helper.assertValueEqual(10_000L, be.tank().amount(), "主动保冷期间应零蒸发");
                 helper.assertValueEqual(0L, be.tank().boiledOff(), "主动保冷期间 boiledOff=0");
                 helper.assertTrue(be.tank().activeCooling(), "主动保冷应激活");
                 helper.assertTrue(consumed >= 39 * coolingPerTick && consumed <= 41 * coolingPerTick
                         && consumed % coolingPerTick == 0,
-                        "40 tick 消耗 FE 应匹配 coolingFePerTick=" + coolingPerTick + ", consumed=" + consumed);
+                        "40 tick 消耗焦耳应匹配 coolingEnergyPerTick=" + coolingPerTick + ", consumed=" + consumed);
                 helper.assertTrue(Math.abs(be.readControl("ACTIVE_COOLING") - 1.0) < 1e-9, "ACTIVE_COOLING=1");
                 helper.assertTrue(Math.abs(be.readControl("ENERGY") - energyAfter) < 1e-9, "ControlPoint ENERGY 一致");
-                helper.assertTrue(Math.abs(be.readControl("ENERGY_CAPACITY") - CryoTank.DEFAULT_ENERGY_CAPACITY) < 1e-9,
+                helper.assertTrue(Math.abs(be.readControl("ENERGY_CAPACITY") - CryoTank.DEFAULT_ENERGY_CAPACITY_JOULES) < 1e-9,
                         "ControlPoint ENERGY_CAPACITY 一致");
+                helper.assertTrue(Math.abs(be.readControl("COOLING_POWER") - CryoTank.DEFAULT_COOLING_POWER_WATTS) < 1e-9,
+                        "ControlPoint COOLING_POWER 一致");
 
                 Map<String, Object> points = new HashMap<>();
                 be.writeDataPoints(new DataPointSink() {
@@ -148,26 +162,28 @@ public final class CryoTankGameTests {
                     @Override public void put(String key, boolean value) { points.put(key, value); }
                     @Override public void put(String key, String value) { points.put(key, value); }
                 });
-                helper.assertValueEqual(energyAfter, ((Number) points.get("energy")).intValue(), "DataPoint energy 一致");
-                helper.assertValueEqual(CryoTank.DEFAULT_ENERGY_CAPACITY,
-                        ((Number) points.get("energy_capacity")).intValue(), "DataPoint energy_capacity 一致");
+                helper.assertValueEqual(energyAfter, ((Number) points.get("energy")).longValue(), "DataPoint energy 一致");
+                helper.assertValueEqual(CryoTank.DEFAULT_ENERGY_CAPACITY_JOULES,
+                        ((Number) points.get("energy_capacity")).longValue(), "DataPoint energy_capacity 一致");
+                helper.assertValueEqual(CryoTank.DEFAULT_COOLING_POWER_WATTS,
+                        ((Number) points.get("cooling_power")).longValue(), "DataPoint cooling_power 一致");
                 helper.assertValueEqual(Boolean.TRUE, points.get("active_cooling"), "DataPoint active_cooling=true");
 
-                // 存读档往返：保留电量与主动保冷状态
+                // 存读档往返：保留焦耳与主动保冷状态
                 CompoundTag saved = be.saveWithFullMetadata(level.registryAccess());
                 CryoTankBlockEntity copy = new CryoTankBlockEntity(abs,
                         MiStorageBlocks.CRYO_TANK.get().defaultBlockState());
                 copy.loadWithComponents(saved, level.registryAccess());
-                helper.assertValueEqual(energyAfter, copy.tank().energyStored(), "读档保留 energyStored");
+                helper.assertValueEqual(energyAfter, copy.tank().energyStoredJoules(), "读档保留 energyStoredJoules");
                 helper.assertTrue(copy.tank().activeCooling(), "读档保留 activeCooling");
                 helper.assertValueEqual(10_000L, copy.tank().amount(), "读档保留存量");
 
-                // 电量耗尽后恢复蒸发损耗
-                be.tank().setEnergyStored(coolingPerTick);
+                // 能量耗尽后恢复蒸发损耗
+                be.tank().setEnergyStoredJoules(coolingPerTick);
                 GametestWait.waitUntil(helper,
                         () -> !be.tank().activeCooling() && be.tank().boiledOff() > 0L,
                         60, () -> {
-                            helper.assertValueEqual(0, be.tank().energyStored(), "电量应已耗尽");
+                            helper.assertValueEqual(0L, be.tank().energyStoredJoules(), "焦耳缓冲应已耗尽");
                             helper.assertFalse(be.tank().activeCooling(), "断电后主动保冷关闭");
                             helper.assertTrue(Math.abs(be.readControl("ACTIVE_COOLING")) < 1e-9,
                                     "断电后 ACTIVE_COOLING=0");

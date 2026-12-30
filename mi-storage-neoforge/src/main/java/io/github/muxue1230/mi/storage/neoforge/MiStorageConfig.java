@@ -56,8 +56,8 @@ public final class MiStorageConfig {
     /** 低温储罐蒸发损耗率（‰/秒），默认 1.0；每 tick 按存量比例蒸发。 */
     public static final ModConfigSpec.DoubleValue CRYO_TANK_BOIL_OFF_PERMILLE_PER_SECOND;
 
-    /** 低温储罐主动保冷耗能（FE/tick），默认 40；0 关闭主动保冷。 */
-    public static final ModConfigSpec.IntValue CRYO_TANK_COOLING_FE_PER_TICK;
+    /** 低温储罐主动保冷额定功率（W，即 J/s），默认 2000（LV 2 kW = 100 J/tick）；0 关闭主动保冷。 */
+    public static final ModConfigSpec.LongValue CRYO_TANK_COOLING_POWER_WATTS;
 
     /** 数值三档预设：raw（原始）/ balanced（MI 平衡，默认）/ custom（自定义，读下列独立键）。 */
     public static final ModConfigSpec.ConfigValue<String> BALANCE_PRESET;
@@ -146,9 +146,9 @@ public final class MiStorageConfig {
         CRYO_TANK_BOIL_OFF_PERMILLE_PER_SECOND = builder
                 .comment("低温储罐蒸发损耗率（‰/秒），默认 1.0；每 tick 按存量比例蒸发，存量计入 BOILED_OFF")
                 .defineInRange("boilOffPermillePerSecond", 1.0D, 0.0D, 100.0D);
-        CRYO_TANK_COOLING_FE_PER_TICK = builder
-                .comment("低温储罐主动保冷耗能（FE/tick），默认 40；0 关闭主动保冷")
-                .defineInRange("coolingFePerTick", 40, 0, 10000);
+        CRYO_TANK_COOLING_POWER_WATTS = builder
+                .comment("低温储罐主动保冷额定功率（W，即 J/s），默认 2000（LV 2 kW = 100 J/tick）；0 关闭主动保冷")
+                .defineInRange("coolingPowerWatts", 2000L, 0L, 1_000_000L);
         builder.pop();
         SPEC = builder.build();
     }
@@ -162,6 +162,14 @@ public final class MiStorageConfig {
     }
 
     private static int customInt(ModConfigSpec.IntValue value, int fallback) {
+        try {
+            return value.get();
+        } catch (IllegalStateException notLoadedYet) {
+            return fallback;
+        }
+    }
+
+    private static long customLong(ModConfigSpec.LongValue value, long fallback) {
         try {
             return value.get();
         } catch (IllegalStateException notLoadedYet) {
@@ -275,11 +283,11 @@ public final class MiStorageConfig {
                 : preset.cryoTankBoilOffPermillePerSecond();
     }
 
-    public static int cryoTankCoolingFePerTick() {
+    public static long cryoTankCoolingPowerWatts() {
         BalancePreset preset = balancePreset();
         return preset.usesCustomConfig()
-                ? customInt(CRYO_TANK_COOLING_FE_PER_TICK, preset.cryoTankCoolingFePerTick())
-                : preset.cryoTankCoolingFePerTick();
+                ? customLong(CRYO_TANK_COOLING_POWER_WATTS, preset.cryoTankCoolingPowerWatts())
+                : preset.cryoTankCoolingPowerWatts();
     }
 
     public static int crateIronSlots() {

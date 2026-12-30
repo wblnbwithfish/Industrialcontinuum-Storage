@@ -340,7 +340,7 @@ public final class ClientSyncGameTests {
             helper.assertFalse(cryo.displayCooling(), "未保冷时 Cryo displayCooling=false");
 
             // 主动保冷激活后同步 DisplayCooling=true（且不写入磁盘、不把 energy 写入 updateTag）
-            helper.assertValueEqual(200, cryo.receiveEnergy(200, false), "低温罐充入 200 FE");
+            helper.assertValueEqual(500L, cryo.insert(500L, false), "低温罐充入 500 J");
             CryoTankBlockEntity.serverTick(level, cryoAbs, level.getBlockState(cryoAbs), cryo);
             helper.assertTrue(cryo.tank().activeCooling(), "有电且有液 tick 后 activeCooling=true");
             CompoundTag cryoCoolingUpdate = cryo.getUpdateTag(registries);

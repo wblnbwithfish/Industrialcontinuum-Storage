@@ -54,7 +54,7 @@ def check_preset_enum(balance: dict) -> None:
         gas_bar = float(args[14].rstrip("Dd"))
         cryo_cap = int(args[15])
         cryo_boil = float(args[16].rstrip("Dd"))
-        cryo_cooling = int(args[17])
+        cryo_cooling = int(args[17].rstrip("Ll"))
 
         check((iron, steel, stainless) == (crates["iron_slots"], crates["steel_slots"], crates["stainless_slots"]),
               f"BalancePreset.{name} 工业箱槽数与 balance.json 不一致: {(iron, steel, stainless)}")
@@ -77,15 +77,15 @@ def check_preset_enum(balance: dict) -> None:
         check(cryo_cap == expected["cryo_tank_capacity_cubic_meters"], f"BalancePreset.{name} 低温储罐容积不一致")
         check(abs(cryo_boil - expected["cryo_tank_boil_off_permille_per_second"]) < 1e-9,
               f"BalancePreset.{name} 低温储罐蒸发率不一致")
-        check(cryo_cooling == expected["cryo_tank_cooling_fe_per_tick"],
-              f"BalancePreset.{name} 低温储罐保冷耗能不一致")
+        check(cryo_cooling == expected["cryo_tank_cooling_power_watts"],
+              f"BalancePreset.{name} 低温储罐保冷功率不一致")
 
 
 def parse_config_sections(text: str) -> dict[str, dict[str, str]]:
     sections: dict[str, dict[str, str]] = {}
     for section, body in re.findall(r'builder\.push\("([a-z_]+)"\);(.*?)builder\.pop\(\);', text, re.S):
         entries: dict[str, str] = {}
-        for key, default in re.findall(r'\.defineInRange\("([A-Za-z_]+)",\s*([0-9.]+)D?', body):
+        for key, default in re.findall(r'\.defineInRange\("([A-Za-z_]+)",\s*([0-9_]+(?:\.[0-9]+)?)[DdLl]?', body):
             entries[key] = default
         for key, default in re.findall(r'\.defineInList\("([A-Za-z_]+)",\s*"([^"]+)"', body):
             entries[key] = default
@@ -106,7 +106,7 @@ def check_config(balance: dict) -> None:
         if raw is None:
             ERRORS.append(f"MiStorageConfig 缺少配置 {section}.{key}")
             return None
-        return float(raw)
+        return float(raw.replace("_", ""))
 
     check(sections.get("balance", {}).get("preset") == "balanced",
           "MiStorageConfig balance.preset 默认值应为 balanced")
@@ -128,7 +128,7 @@ def check_config(balance: dict) -> None:
         ("gas_holder", "pressureBar", bal["gas_holder_pressure_bar"]),
         ("cryo_tank", "capacityCubicMeters", bal["cryo_tank_capacity_cubic_meters"]),
         ("cryo_tank", "boilOffPermillePerSecond", bal["cryo_tank_boil_off_permille_per_second"]),
-        ("cryo_tank", "coolingFePerTick", bal["cryo_tank_cooling_fe_per_tick"]),
+        ("cryo_tank", "coolingPowerWatts", bal["cryo_tank_cooling_power_watts"]),
     ]
     for section, key, expected in pairs:
         actual = num(section, key)
@@ -291,12 +291,12 @@ def check_java_constants(balance: dict) -> None:
     check(m is not None and abs(float(m.group(1))
                                  - balance["presets"]["balanced"]["cryo_tank_boil_off_permille_per_second"]) < 1e-9,
           "CryoTank.DEFAULT_BOIL_OFF_PERMILLE_PER_SECOND 不一致")
-    m = re.search(r"DEFAULT_ENERGY_CAPACITY = (\d+);", cryo)
-    check(m is not None and int(m.group(1)) == cryo_spec["energy_capacity_fe"],
-          "CryoTank.DEFAULT_ENERGY_CAPACITY 不一致")
-    m = re.search(r"DEFAULT_COOLING_FE_PER_TICK = (\d+);", cryo)
-    check(m is not None and int(m.group(1)) == balance["presets"]["balanced"]["cryo_tank_cooling_fe_per_tick"],
-          "CryoTank.DEFAULT_COOLING_FE_PER_TICK 不一致")
+    m = re.search(r"DEFAULT_ENERGY_CAPACITY_JOULES = (\d+)L;", cryo)
+    check(m is not None and int(m.group(1)) == cryo_spec["energy_capacity_joules"],
+          "CryoTank.DEFAULT_ENERGY_CAPACITY_JOULES 不一致")
+    m = re.search(r"DEFAULT_COOLING_POWER_WATTS = (\d+)L;", cryo)
+    check(m is not None and int(m.group(1)) == balance["presets"]["balanced"]["cryo_tank_cooling_power_watts"],
+          "CryoTank.DEFAULT_COOLING_POWER_WATTS 不一致")
 
 
 def check_generated_files(balance: dict) -> None:

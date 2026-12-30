@@ -47,6 +47,7 @@ class BalancePresetTest {
             assertEquals(1.2D, preset.atmTankMaxPressureBar(), preset + " 常压罐额定 1.2 bar");
             assertEquals(1000, preset.gasHolderCapacityCubicMeters(), preset + " 气柜 1000 m³");
             assertEquals(1.0D, preset.gasHolderPressureBar(), preset + " 气柜设定 1.0 bar");
+            assertEquals(2000L, preset.cryoTankCoolingPowerWatts(), preset + " 低温罐保冷 2000 W");
         }
     }
 
@@ -68,6 +69,7 @@ class BalancePresetTest {
             assertTrue(preset.dropsStacksPerTick() >= 1);
             assertTrue(preset.siloHumidityPercent() >= 0 && preset.siloHumidityPercent() <= 100);
             assertTrue(preset.yardRainHumidityPercent() >= 0 && preset.yardRainHumidityPercent() <= 100);
+            assertTrue(preset.cryoTankCoolingPowerWatts() >= 0L);
         }
     }
 }

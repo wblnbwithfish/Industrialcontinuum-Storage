@@ -2,7 +2,14 @@
 
 ## 未发布（接手整理）
 
-### 低温储罐 · 主动保冷 FE 能力接入与状态渲染
+### 低温储罐 · 重构为 MI 原生 `EnergyPort`（J / W），移除 NeoForge FE
+
+- `CryoTank` 与 `CryoTankBlockEntity` 直接实现公开 `io.github.muxue1230.mi.api.energy.EnergyPort`（`EnergyMedium.ELECTRIC`、`VoltageTier.LV` 400 V、`CurrentType.ANY`，仅接收不输出），默认缓冲 `DEFAULT_ENERGY_CAPACITY_JOULES = 25000L`（25 kJ）、额定保冷功率 `DEFAULT_COOLING_POWER_WATTS = 2000L`（2 kW = `100 J/tick`，小功率 `1..19 W` 保底 `1 J/tick`），存档 `"energy"` 字段改用 `long`（兼容旧 `IntTag`）；
+- 删除 `CryoTankEnergyStorage` 并移除 `MiStorageNeoForge.onCapabilities` 中的 `Capabilities.EnergyStorage.BLOCK` 注册（外部 FE 转换归主模组 `mi:grid_tie_converter`）；`ControlPoint`/`DataPointProvider` 改暴露 `ENERGY`（J）、`ENERGY_CAPACITY`（J）、`COOLING_POWER`（W）、`ACTIVE_COOLING`（`energy`/`energy_capacity`/`cooling_power`/`active_cooling`）；
+- `tools/balance.json`、`BalancePreset`（`long cryoTankCoolingPowerWatts`）、`MiStorageConfig`（`cryo_tank.coolingPowerWatts`）、`tools/balance_check.py` 与 `tools/gen_manual.py`（重生成 `docs/MANUAL.md`）同步切换至 J / W；
+- `CryoTankTest`、`BalancePresetTest`、`CryoTankGameTests`（新增 `Capabilities.EnergyStorage.BLOCK == null` 与 `EnergyPort` 契约断言）及 `ClientSyncGameTests` 同步更新；注：Core `0.8.2` 的 `EnergyEndpoints.find` 尚未适配公开 `api.energy.EnergyPort`，待 Core 侧适配后即可直连 `mi:lv_cable`。
+
+### 低温储罐 · 主动保冷 FE 能力接入与状态渲染（已于上条重构为 EnergyPort）
 
 - `CryoTank` 新增 `DEFAULT_ENERGY_CAPACITY = 10000`、`DEFAULT_COOLING_FE_PER_TICK = 40`、4 参构造及能量缓冲（`receiveEnergy`/`setEnergyStored`）：罐内有液且电量足够时每 tick 消耗 `coolingFePerTick` 抑制全部蒸发，空罐 0 FE 休眠，断电或 `coolingFePerTick=0` 恢复按累加器蒸发；`resetContents()` 清 `activeCooling` 同时保留 `energyStored`，存读档持久化 `"energy"` 与 `"active_cooling"`；
 - 新增 `CryoTankEnergyStorage`（仅接收）并在 `MiStorageNeoForge.onCapabilities` 为 `CRYO_TANK` 注册 `Capabilities.EnergyStorage.BLOCK`；`CryoTankBlockEntity` 接入 `MiStorageConfig.cryoTankCoolingFePerTick()`、`serverTick` 变更节流同步、`ControlPoint`/`DataPointProvider` 新增 `ENERGY`/`ENERGY_CAPACITY`/`ACTIVE_COOLING`（`energy`/`energy_capacity`/`active_cooling`）、瞬态 `DisplayCooling` 同步驱动 `TankGaugeRenderer` 顶部保冷状态灯；

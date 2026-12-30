@@ -120,11 +120,9 @@ public final class MiStorageNeoForge {
         // 气柜：流体能力适配（恒压削峰储存）
         event.registerBlockEntity(Capabilities.FluidHandler.BLOCK, MiStorageBlockEntities.GAS_HOLDER.get(),
                 (be, side) -> new io.github.muxue1230.mi.storage.neoforge.gas.GasHolderFluidHandler(be));
-        // 低温储罐：流体能力 + FE 保冷供电能力适配（大容量 + 持续蒸发损耗 / 主动保冷）
+        // 低温储罐：仅暴露流体能力；主动保冷走 MI 原生 EnergyPort（J/W），FE 转换由主模组 mi:grid_tie_converter 负责
         event.registerBlockEntity(Capabilities.FluidHandler.BLOCK, MiStorageBlockEntities.CRYO_TANK.get(),
                 (be, side) -> new io.github.muxue1230.mi.storage.neoforge.cryo.CryoTankFluidHandler(be));
-        event.registerBlockEntity(Capabilities.EnergyStorage.BLOCK, MiStorageBlockEntities.CRYO_TANK.get(),
-                (be, side) -> new io.github.muxue1230.mi.storage.neoforge.cryo.CryoTankEnergyStorage(be));
         // 球罐：流体能力适配（球壳成型 + 设计压力上限/安全阀）
         event.registerBlockEntity(Capabilities.FluidHandler.BLOCK, MiStorageBlockEntities.SPHERE_TANK.get(),
                 (be, side) -> new io.github.muxue1230.mi.storage.neoforge.sphere.SphereTankFluidHandler(be));

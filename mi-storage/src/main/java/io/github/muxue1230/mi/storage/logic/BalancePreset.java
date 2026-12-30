@@ -4,8 +4,8 @@ package io.github.muxue1230.mi.storage.logic;
  * 数值三档预设：原始（RAW）/ MI 平衡（BALANCED，默认）/ 自定义（CUSTOM）。
  *
  * <p>覆盖维度：容量（工业箱槽数、料仓容积、常压储罐容积）、吞吐（存取口散件/整托每 tick）、
- * 存取/输送速度（辊筒、分拣器每 tick 格数）、掉落限速（每 tick 堆数）、散料湿度环境
- * 与常压罐额定压力；S1 没有耗能设备，耗能参数留到 S2 再进表。</p>
+ * 存取/输送速度（辊筒、分拣器每 tick 格数）、掉落限速（每 tick 堆数）、散料湿度环境、
+ * 常压罐额定压力与低温储罐保冷额定功率（单位 W，即 J/s）。</p>
  *
  * <ul>
  *   <li><b>原始（raw）</b>：未做 MI 平衡折减的设计值 —— 辊筒/分拣器 0.1 格/tick、拆除掉落 16 堆/tick；</li>
@@ -19,9 +19,9 @@ package io.github.muxue1230.mi.storage.logic;
  * <p>数值与 {@code tools/balance.json} 保持一致，由 {@code tools/balance_check.py} 校验。</p>
  */
 public enum BalancePreset {
-    RAW("raw", 54, 81, 108, 200, 64, 1, 0.1D, 0.1D, 16, 0, 0, 500, 1.2D, 1000, 1.0D, 500, 2.0D, 40),
-    BALANCED("balanced", 54, 81, 108, 200, 64, 1, 0.05D, 0.05D, 8, 0, 0, 500, 1.2D, 1000, 1.0D, 500, 1.0D, 40),
-    CUSTOM("custom", 54, 81, 108, 200, 64, 1, 0.05D, 0.05D, 8, 0, 0, 500, 1.2D, 1000, 1.0D, 500, 1.0D, 40);
+    RAW("raw", 54, 81, 108, 200, 64, 1, 0.1D, 0.1D, 16, 0, 0, 500, 1.2D, 1000, 1.0D, 500, 2.0D, 2000L),
+    BALANCED("balanced", 54, 81, 108, 200, 64, 1, 0.05D, 0.05D, 8, 0, 0, 500, 1.2D, 1000, 1.0D, 500, 1.0D, 2000L),
+    CUSTOM("custom", 54, 81, 108, 200, 64, 1, 0.05D, 0.05D, 8, 0, 0, 500, 1.2D, 1000, 1.0D, 500, 1.0D, 2000L);
 
     private final String id;
     private final int crateIronSlots;
@@ -41,7 +41,7 @@ public enum BalancePreset {
     private final double gasHolderPressureBar;
     private final int cryoTankCapacityCubicMeters;
     private final double cryoTankBoilOffPermillePerSecond;
-    private final int cryoTankCoolingFePerTick;
+    private final long cryoTankCoolingPowerWatts;
 
     BalancePreset(String id, int crateIronSlots, int crateSteelSlots, int crateStainlessSlots,
                   int siloCapacityCubicMeters, int portsItemsPerTick, int portsPalletsPerTick,
@@ -50,7 +50,7 @@ public enum BalancePreset {
                   int atmTankCapacityCubicMeters, double atmTankMaxPressureBar,
                   int gasHolderCapacityCubicMeters, double gasHolderPressureBar,
                   int cryoTankCapacityCubicMeters, double cryoTankBoilOffPermillePerSecond,
-                  int cryoTankCoolingFePerTick) {
+                  long cryoTankCoolingPowerWatts) {
         this.id = id;
         this.crateIronSlots = crateIronSlots;
         this.crateSteelSlots = crateSteelSlots;
@@ -69,7 +69,7 @@ public enum BalancePreset {
         this.gasHolderPressureBar = gasHolderPressureBar;
         this.cryoTankCapacityCubicMeters = cryoTankCapacityCubicMeters;
         this.cryoTankBoilOffPermillePerSecond = cryoTankBoilOffPermillePerSecond;
-        this.cryoTankCoolingFePerTick = cryoTankCoolingFePerTick;
+        this.cryoTankCoolingPowerWatts = cryoTankCoolingPowerWatts;
     }
 
     public String id() {
@@ -149,8 +149,8 @@ public enum BalancePreset {
         return cryoTankBoilOffPermillePerSecond;
     }
 
-    public int cryoTankCoolingFePerTick() {
-        return cryoTankCoolingFePerTick;
+    public long cryoTankCoolingPowerWatts() {
+        return cryoTankCoolingPowerWatts;
     }
 
     /** 按配置字符串解析；未知值回退到 fallback。 */

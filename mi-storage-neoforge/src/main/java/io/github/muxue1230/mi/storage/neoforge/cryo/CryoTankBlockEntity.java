@@ -1,6 +1,10 @@
 package io.github.muxue1230.mi.storage.neoforge.cryo;
 
 import io.github.muxue1230.mi.api.control.ControlPoint;
+import io.github.muxue1230.mi.api.energy.CurrentType;
+import io.github.muxue1230.mi.api.energy.EnergyMedium;
+import io.github.muxue1230.mi.api.energy.EnergyPort;
+import io.github.muxue1230.mi.api.energy.VoltageTier;
 import io.github.muxue1230.mi.api.fluid.TemperedFluid;
 import io.github.muxue1230.mi.api.machine.DataPointProvider;
 import io.github.muxue1230.mi.api.machine.DataPointSink;
@@ -30,9 +34,9 @@ import java.util.Locale;
  * 低温储罐方块实体（S3）：大容量储存 + 持续蒸发损耗。
  *
  * <p>纯数值在 {@link CryoTank}；本类暴露 {@link FluidEndpoint}（Core 管网经能力调用）、
- * {@link ControlPoint} 与数据点，并负责每 tick 蒸发、标签与存读档。</p>
+ * {@link EnergyPort}（MI 原生焦耳/瓦特能源端口）、{@link ControlPoint} 与数据点，并负责每 tick 蒸发、标签与存读档。</p>
  */
-public class CryoTankBlockEntity extends BlockEntity implements FluidEndpoint, ControlPoint, DataPointProvider {
+public class CryoTankBlockEntity extends BlockEntity implements FluidEndpoint, EnergyPort, ControlPoint, DataPointProvider {
     private static final String TAG_TANK = "tank";
     private static final String TAG_LABEL = "label";
     private static final String TAG_DISPLAY_FLUID = "DisplayFluid";
@@ -58,7 +62,7 @@ public class CryoTankBlockEntity extends BlockEntity implements FluidEndpoint, C
         super(MiStorageBlockEntities.CRYO_TANK.get(), pos, state);
         long capacity = CryoTank.capacityOf(MiStorageConfig.cryoTankCapacityCubicMeters());
         this.tank = new CryoTank(capacity, MiStorageConfig.cryoTankBoilOffPermillePerSecond(),
-                CryoTank.DEFAULT_ENERGY_CAPACITY, MiStorageConfig.cryoTankCoolingFePerTick());
+                CryoTank.DEFAULT_ENERGY_CAPACITY_JOULES, MiStorageConfig.cryoTankCoolingPowerWatts());
     }
 
     public CryoTank tank() {
@@ -123,22 +127,56 @@ public class CryoTankBlockEntity extends BlockEntity implements FluidEndpoint, C
         return true;
     }
 
-    /** 接收 FE 能量用于主动保冷；真实接收时标记存档变化并在状态变化时同步客户端。 */
-    public int receiveEnergy(int maxReceive, boolean simulate) {
-        int accepted = tank.receiveEnergy(maxReceive, simulate);
-        if (!simulate && accepted > 0) {
+    // ---------------- EnergyPort（MI 原生焦耳/瓦特，仅接收） ----------------
+
+    @Override
+    public EnergyMedium medium() {
+        return tank.medium();
+    }
+
+    @Override
+    @Nullable
+    public VoltageTier tier() {
+        return tank.tier();
+    }
+
+    @Override
+    public CurrentType currentType() {
+        return tank.currentType();
+    }
+
+    @Override
+    public long acceptable() {
+        return tank.acceptable();
+    }
+
+    @Override
+    public long available() {
+        return tank.available();
+    }
+
+    /** 接收电能（焦耳 J）用于主动保冷；真实接收时标记存档变化并在状态变化时同步客户端。 */
+    @Override
+    public long insert(long joules, boolean simulate) {
+        long accepted = tank.insert(joules, simulate);
+        if (!simulate && accepted > 0L) {
             setChanged();
             syncIfDisplayChanged();
         }
         return accepted;
     }
 
+    @Override
+    public long extract(long joules, boolean simulate) {
+        return tank.extract(joules, simulate);
+    }
+
     /** 服务端每 tick 驱动保冷与蒸发损耗。 */
     public static void serverTick(Level level, BlockPos pos, BlockState state, CryoTankBlockEntity be) {
-        int energyBefore = be.tank.energyStored();
+        long energyBefore = be.tank.energyStoredJoules();
         boolean coolingBefore = be.tank.activeCooling();
         long boiled = be.tank.tick();
-        if (boiled > 0 || be.tank.energyStored() != energyBefore || be.tank.activeCooling() != coolingBefore) {
+        if (boiled > 0 || be.tank.energyStoredJoules() != energyBefore || be.tank.activeCooling() != coolingBefore) {
             be.setChanged();
             be.syncIfDisplayChanged();
         }
@@ -206,9 +244,11 @@ public class CryoTankBlockEntity extends BlockEntity implements FluidEndpoint, C
             case "BOIL_RATE":
                 return tank.boilOffPermillePerSecond();
             case "ENERGY":
-                return tank.energyStored();
+                return tank.energyStoredJoules();
             case "ENERGY_CAPACITY":
-                return tank.energyCapacity();
+                return tank.energyCapacityJoules();
+            case "COOLING_POWER":
+                return tank.coolingPowerWatts();
             case "ACTIVE_COOLING":
                 return tank.activeCooling() ? 1.0 : 0.0;
             default:
@@ -225,8 +265,9 @@ public class CryoTankBlockEntity extends BlockEntity implements FluidEndpoint, C
         sink.put("boil_rate", tank.boilOffPermillePerSecond());
         sink.put("boiled_off", tank.boiledOff());
         sink.put("overflowed", tank.overflowed());
-        sink.put("energy", tank.energyStored());
-        sink.put("energy_capacity", tank.energyCapacity());
+        sink.put("energy", tank.energyStoredJoules());
+        sink.put("energy_capacity", tank.energyCapacityJoules());
+        sink.put("cooling_power", tank.coolingPowerWatts());
         sink.put("active_cooling", tank.activeCooling());
     }
 

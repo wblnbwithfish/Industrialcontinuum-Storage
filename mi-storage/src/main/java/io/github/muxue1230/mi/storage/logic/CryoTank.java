@@ -1,5 +1,9 @@
 package io.github.muxue1230.mi.storage.logic;
 
+import io.github.muxue1230.mi.api.energy.CurrentType;
+import io.github.muxue1230.mi.api.energy.EnergyMedium;
+import io.github.muxue1230.mi.api.energy.EnergyPort;
+import io.github.muxue1230.mi.api.energy.VoltageTier;
 import io.github.muxue1230.mi.api.fluid.TemperedFluid;
 import io.github.muxue1230.mi.api.material.PurityGrade;
 import io.github.muxue1230.mi.api.multiblock.DropSink;
@@ -11,6 +15,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.Fluids;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * 低温储罐（S3）的纯逻辑：大容量单液储存 + 持续蒸发损耗（boil-off）。
@@ -20,18 +25,22 @@ import net.minecraft.world.level.material.Fluids;
  *   <li><b>单罐单液</b>：不同流体来料拒收（返回 0）；满罐超出部分记 {@code overflowed}；</li>
  *   <li><b>蒸发损耗</b>：每 tick 按存量 × 蒸发率损耗（蒸发率单位 ‰/秒，默认 1.0 ‰/s），
  *       累计记入 {@code boiledOff}；存量归零后罐体清空。低温流体需再液化或保冷来抵消损耗；</li>
+ *   <li><b>主动保冷</b>：实现 MI 原生 {@link EnergyPort}（{@link EnergyMedium#ELECTRIC}、{@link VoltageTier#LV}、
+ *       {@link CurrentType#ANY}，单位焦耳 J / 瓦特 W）。罐内有液且能量足够时每 tick 消耗
+ *       {@code coolingEnergyPerTick} J 抑制全部蒸发；空罐不耗能。</li>
  *   <li><b>输出</b>：按常压 {@link Units#ATMOSPHERE_PA} 抽出；温度按存量加权、纯度取低。</li>
  * </ul>
  *
  * <p>本类只做数值与状态，不碰世界；每 tick 驱动由加载器侧方块实体负责。</p>
  */
-public final class CryoTank implements FluidEndpoint {
+public final class CryoTank implements FluidEndpoint, EnergyPort {
     public static final long MIN_VOLUME_M3 = 200;
     public static final long MAX_VOLUME_M3 = 2000;
     public static final long DEFAULT_VOLUME_M3 = 500;
     public static final double DEFAULT_BOIL_OFF_PERMILLE_PER_SECOND = 1.0;
-    public static final int DEFAULT_ENERGY_CAPACITY = 10000;
-    public static final int DEFAULT_COOLING_FE_PER_TICK = 40;
+    public static final long DEFAULT_ENERGY_CAPACITY_JOULES = 25000L;
+    public static final long DEFAULT_COOLING_POWER_WATTS = 2000L;
+    public static final VoltageTier VOLTAGE_TIER = VoltageTier.LV;
 
     /** 每 tick 蒸发量的定点分母：1e6（‰×1000）× 20 tick/秒。 */
     private static final long BOIL_OFF_DENOMINATOR_PER_TICK = 20L * 1_000_000L;
@@ -39,8 +48,9 @@ public final class CryoTank implements FluidEndpoint {
     private final long capacity;
     /** 每秒蒸发比例分子：‰/秒 × 1000，分母 1e6。 */
     private final long boilOffNumerator;
-    private final int energyCapacity;
-    private final int coolingFePerTick;
+    private final long energyCapacityJoules;
+    private final long coolingPowerWatts;
+    private final long coolingEnergyPerTick;
 
     private Fluid fluid = Fluids.EMPTY;
     private long amount;
@@ -50,30 +60,34 @@ public final class CryoTank implements FluidEndpoint {
     private long boiledOff;
     private long overflowed;
     private long boilOffAccumulator;
-    private int energyStored;
+    private long energyStoredJoules;
     private boolean activeCooling;
 
     public CryoTank(long capacityMb, double boilOffPermillePerSecond) {
-        this(capacityMb, boilOffPermillePerSecond, DEFAULT_ENERGY_CAPACITY, DEFAULT_COOLING_FE_PER_TICK);
+        this(capacityMb, boilOffPermillePerSecond, DEFAULT_ENERGY_CAPACITY_JOULES, DEFAULT_COOLING_POWER_WATTS);
     }
 
-    public CryoTank(long capacityMb, double boilOffPermillePerSecond, int energyCapacity, int coolingFePerTick) {
+    public CryoTank(long capacityMb, double boilOffPermillePerSecond,
+                    long energyCapacityJoules, long coolingPowerWatts) {
         if (capacityMb <= 0) {
             throw new IllegalArgumentException("容量必须为正: " + capacityMb);
         }
         if (boilOffPermillePerSecond < 0.0) {
             throw new IllegalArgumentException("蒸发率不能为负: " + boilOffPermillePerSecond);
         }
-        if (energyCapacity < 0) {
-            throw new IllegalArgumentException("能量容量不能为负: " + energyCapacity);
+        if (energyCapacityJoules < 0L) {
+            throw new IllegalArgumentException("能量容量不能为负: " + energyCapacityJoules);
         }
-        if (coolingFePerTick < 0) {
-            throw new IllegalArgumentException("保冷耗能不能为负: " + coolingFePerTick);
+        if (coolingPowerWatts < 0L) {
+            throw new IllegalArgumentException("保冷功率不能为负: " + coolingPowerWatts);
         }
         this.capacity = capacityMb;
         this.boilOffNumerator = Math.round(boilOffPermillePerSecond * 1000.0);
-        this.energyCapacity = energyCapacity;
-        this.coolingFePerTick = coolingFePerTick;
+        this.energyCapacityJoules = energyCapacityJoules;
+        this.coolingPowerWatts = coolingPowerWatts;
+        this.coolingEnergyPerTick = coolingPowerWatts <= 0L
+                ? 0L
+                : Math.max(1L, Units.energyFor(coolingPowerWatts, 1L));
     }
 
     /** 把体积（m³）夹到 200–2000 并换算成 mB。 */
@@ -119,36 +133,74 @@ public final class CryoTank implements FluidEndpoint {
         return overflowed;
     }
 
-    public int energyCapacity() {
-        return energyCapacity;
+    public long energyCapacityJoules() {
+        return energyCapacityJoules;
     }
 
-    public int energyStored() {
-        return energyStored;
+    public long energyStoredJoules() {
+        return energyStoredJoules;
     }
 
-    public int coolingFePerTick() {
-        return coolingFePerTick;
+    public long coolingPowerWatts() {
+        return coolingPowerWatts;
+    }
+
+    public long coolingEnergyPerTick() {
+        return coolingEnergyPerTick;
     }
 
     public boolean activeCooling() {
         return activeCooling;
     }
 
-    public void setEnergyStored(int energy) {
-        this.energyStored = Math.max(0, Math.min(energyCapacity, energy));
+    public void setEnergyStoredJoules(long joules) {
+        this.energyStoredJoules = Math.max(0L, Math.min(energyCapacityJoules, joules));
     }
 
-    /** 接收 FE 能量用于主动保冷；模拟模式不改变状态。 */
-    public int receiveEnergy(int maxReceive, boolean simulate) {
-        if (maxReceive <= 0 || energyCapacity <= 0) {
-            return 0;
+    // ---------------- EnergyPort（MI 原生焦耳/瓦特，仅接收） ----------------
+
+    @Override
+    public EnergyMedium medium() {
+        return EnergyMedium.ELECTRIC;
+    }
+
+    @Override
+    @Nullable
+    public VoltageTier tier() {
+        return VOLTAGE_TIER;
+    }
+
+    @Override
+    public CurrentType currentType() {
+        return CurrentType.ANY;
+    }
+
+    @Override
+    public long acceptable() {
+        return Math.max(0L, energyCapacityJoules - energyStoredJoules);
+    }
+
+    @Override
+    public long available() {
+        return 0L;
+    }
+
+    /** 接收电能（焦耳 J）用于主动保冷；模拟模式不改变状态。 */
+    @Override
+    public long insert(long joules, boolean simulate) {
+        if (joules <= 0L || energyCapacityJoules <= 0L) {
+            return 0L;
         }
-        int accepted = Math.min(maxReceive, energyCapacity - energyStored);
-        if (!simulate && accepted > 0) {
-            energyStored += accepted;
+        long accepted = Math.min(joules, Math.max(0L, energyCapacityJoules - energyStoredJoules));
+        if (!simulate && accepted > 0L) {
+            energyStoredJoules += accepted;
         }
         return accepted;
+    }
+
+    @Override
+    public long extract(long joules, boolean simulate) {
+        return 0L;
     }
 
     /** 罐内流体（常压）；空罐返回 {@link TemperedFluid#EMPTY}。 */
@@ -223,16 +275,16 @@ public final class CryoTank implements FluidEndpoint {
     /**
      * 推进一 tick 的保冷与蒸发损耗，返回本 tick 蒸发掉的 mB（空罐或蒸发率为 0 返回 0）。
      *
-     * <p>罐内有液且电量足够（{@code energyStored >= coolingFePerTick} 且 {@code coolingFePerTick > 0}）时
-     * 消耗 FE 主动保冷，完全抑制蒸发；空罐不耗电；电量不足时停止保冷并按累加器计算蒸发。</p>
+     * <p>罐内有液且能量足够（{@code energyStoredJoules >= coolingEnergyPerTick} 且 {@code coolingEnergyPerTick > 0}）时
+     * 消耗焦耳主动保冷，完全抑制蒸发；空罐不耗能；能量不足时停止保冷并按累加器计算蒸发。</p>
      */
     public long tick() {
         if (isEmpty()) {
             activeCooling = false;
             return 0;
         }
-        if (coolingFePerTick > 0 && energyStored >= coolingFePerTick) {
-            energyStored -= coolingFePerTick;
+        if (coolingEnergyPerTick > 0L && energyStoredJoules >= coolingEnergyPerTick) {
+            energyStoredJoules -= coolingEnergyPerTick;
             activeCooling = true;
             return 0;
         }
@@ -290,8 +342,8 @@ public final class CryoTank implements FluidEndpoint {
         tag.putLong("boiled_off", boiledOff);
         tag.putLong("overflowed", overflowed);
         tag.putLong("boil_off_acc", boilOffAccumulator);
-        if (energyStored > 0) {
-            tag.putInt("energy", energyStored);
+        if (energyStoredJoules > 0L) {
+            tag.putLong("energy", energyStoredJoules);
         }
         if (activeCooling) {
             tag.putBoolean("active_cooling", true);
@@ -333,8 +385,8 @@ public final class CryoTank implements FluidEndpoint {
         boiledOff = Math.max(0, tag.getLong("boiled_off"));
         overflowed = Math.max(0, tag.getLong("overflowed"));
         boilOffAccumulator = Math.max(0, tag.getLong("boil_off_acc"));
-        energyStored = Math.max(0, Math.min(energyCapacity, tag.getInt("energy")));
-        activeCooling = !isEmpty() && coolingFePerTick > 0 && tag.getBoolean("active_cooling");
+        energyStoredJoules = Math.max(0L, Math.min(energyCapacityJoules, tag.getLong("energy")));
+        activeCooling = !isEmpty() && coolingEnergyPerTick > 0L && tag.getBoolean("active_cooling");
     }
 
     private static PurityGrade parsePurity(String raw) {

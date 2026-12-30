@@ -1,5 +1,8 @@
 package io.github.muxue1230.mi.storage.logic;
 
+import io.github.muxue1230.mi.api.energy.CurrentType;
+import io.github.muxue1230.mi.api.energy.EnergyMedium;
+import io.github.muxue1230.mi.api.energy.VoltageTier;
 import io.github.muxue1230.mi.api.fluid.TemperedFluid;
 import io.github.muxue1230.mi.api.material.PurityGrade;
 import io.github.muxue1230.mi.api.unit.Temperature;
@@ -180,142 +183,172 @@ class CryoTankTest extends McTestBase {
     void invalidArgumentsAreRejected() {
         assertThrows(IllegalArgumentException.class, () -> new CryoTank(0, 1.0));
         assertThrows(IllegalArgumentException.class, () -> new CryoTank(1000, -0.1));
-        assertThrows(IllegalArgumentException.class, () -> new CryoTank(1000, 1.0, -1, 40));
-        assertThrows(IllegalArgumentException.class, () -> new CryoTank(1000, 1.0, 1000, -1));
+        assertThrows(IllegalArgumentException.class, () -> new CryoTank(1000, 1.0, -1L, 2000L));
+        assertThrows(IllegalArgumentException.class, () -> new CryoTank(1000, 1.0, 25000L, -1L));
     }
 
     @Test
-    void activeCoolingSuppressesBoilOffAndConsumesEnergy() {
-        CryoTank tank = new CryoTank(CryoTank.capacityOf(200), RATE, 1000, 40);
-        assertEquals(1000, tank.energyCapacity());
-        assertEquals(40, tank.coolingFePerTick());
-        assertEquals(0, tank.energyStored());
+    void activeCoolingSuppressesBoilOffAndConsumesJoulesViaEnergyPort() {
+        // 默认常量核对：25 kJ 缓冲、LV 2 kW（100 J/tick）
+        CryoTank defaults = tank(200);
+        assertEquals(25000L, CryoTank.DEFAULT_ENERGY_CAPACITY_JOULES);
+        assertEquals(2000L, CryoTank.DEFAULT_COOLING_POWER_WATTS);
+        assertEquals(25000L, defaults.energyCapacityJoules());
+        assertEquals(2000L, defaults.coolingPowerWatts());
+        assertEquals(Units.energyFor(2000L, 1L), defaults.coolingEnergyPerTick());
+        assertEquals(100L, defaults.coolingEnergyPerTick());
+
+        // 小功率（1..19 W）不会退化为 0 J/tick 免费保冷
+        CryoTank tinyPower = new CryoTank(CryoTank.capacityOf(200), RATE, 1000L, 10L);
+        assertEquals(1L, tinyPower.coolingEnergyPerTick(), "10 W 应向上夹至至少 1 J/tick");
+
+        CryoTank tank = new CryoTank(CryoTank.capacityOf(200), RATE, 1000L, 2000L);
+        assertEquals(EnergyMedium.ELECTRIC, tank.medium());
+        assertEquals(VoltageTier.LV, tank.tier());
+        assertEquals(CurrentType.ANY, tank.currentType());
+        assertEquals(1000L, tank.energyCapacityJoules());
+        assertEquals(1000L, tank.acceptable());
+        assertEquals(0L, tank.available());
+        assertEquals(0L, tank.extract(100L, false), "低温储罐能源端口仅接收不输出");
+        assertEquals(100L, tank.coolingEnergyPerTick());
+        assertEquals(0L, tank.energyStoredJoules());
         assertFalse(tank.activeCooling());
 
-        // receiveEnergy 容量与 simulate 校验
-        assertEquals(0, tank.receiveEnergy(0, false));
-        assertEquals(0, tank.receiveEnergy(-50, false));
-        assertEquals(600, tank.receiveEnergy(600, true), "模拟充能不改电量");
-        assertEquals(0, tank.energyStored());
-        assertEquals(600, tank.receiveEnergy(600, false));
-        assertEquals(400, tank.receiveEnergy(600, false), "超出能量上限部分截断");
-        assertEquals(1000, tank.energyStored());
-        assertEquals(0, tank.receiveEnergy(10, false), "满电不再接收");
+        // insert 容量与 simulate 校验
+        assertEquals(0L, tank.insert(0L, false));
+        assertEquals(0L, tank.insert(-50L, false));
+        assertEquals(600L, tank.insert(600L, true), "模拟充能不改焦耳缓冲");
+        assertEquals(0L, tank.energyStoredJoules());
+        assertEquals(1000L, tank.acceptable());
+        assertEquals(600L, tank.insert(600L, false));
+        assertEquals(400L, tank.acceptable());
+        assertEquals(400L, tank.insert(600L, false), "超出能量上限部分截断");
+        assertEquals(1000L, tank.energyStoredJoules());
+        assertEquals(0L, tank.acceptable());
+        assertEquals(0L, tank.insert(10L, false), "满电不再接收");
 
-        // 空罐有电也不耗电，且 activeCooling == false
-        tank.setEnergyStored(100);
-        assertEquals(0, tank.tick());
-        assertEquals(100, tank.energyStored(), "空罐保冷耗电为 0");
+        // 空罐有电也不耗能，且 activeCooling == false
+        tank.setEnergyStoredJoules(250L);
+        assertEquals(0L, tank.tick());
+        assertEquals(250L, tank.energyStoredJoules(), "空罐保冷耗能为 0");
         assertFalse(tank.activeCooling());
 
-        // 非空罐电量足够时每 tick 耗 coolingFePerTick 并完全抑制蒸发
-        assertEquals(100_000, tank.receive(fluid(100_000, Temperature.ofCelsius(-150.0), PurityGrade.HIGH), false));
-        assertEquals(0, tank.tick());
-        assertEquals(60, tank.energyStored());
+        // 非空罐能量足够时每 tick 耗 coolingEnergyPerTick (100 J) 并完全抑制蒸发
+        assertEquals(100_000L, tank.receive(fluid(100_000, Temperature.ofCelsius(-150.0), PurityGrade.HIGH), false));
+        assertEquals(0L, tank.tick());
+        assertEquals(150L, tank.energyStoredJoules());
         assertTrue(tank.activeCooling());
-        assertEquals(0, tank.boiledOff());
-        assertEquals(100_000, tank.amount());
+        assertEquals(0L, tank.boiledOff());
+        assertEquals(100_000L, tank.amount());
 
-        assertEquals(0, tank.tick());
-        assertEquals(20, tank.energyStored());
+        assertEquals(0L, tank.tick());
+        assertEquals(50L, tank.energyStoredJoules());
         assertTrue(tank.activeCooling());
-        assertEquals(0, tank.boiledOff());
+        assertEquals(0L, tank.boiledOff());
 
-        // 电量跌破 coolingFePerTick 后停止主动保冷并恢复蒸发
+        // 能量跌破 coolingEnergyPerTick 后停止主动保冷并恢复蒸发
         long boiledAfterPowerLoss = 0;
         for (int i = 0; i < 20; i++) {
             boiledAfterPowerLoss += tank.tick();
         }
-        assertFalse(tank.activeCooling(), "电量不足时关闭主动保冷");
-        assertEquals(20, tank.energyStored(), "不足单 tick 耗能时不扣电");
+        assertFalse(tank.activeCooling(), "能量不足时关闭主动保冷");
+        assertEquals(50L, tank.energyStoredJoules(), "不足单 tick 耗能时不扣能");
         assertTrue(boiledAfterPowerLoss > 0, "断电后恢复蒸发");
         assertEquals(boiledAfterPowerLoss, tank.boiledOff());
         assertEquals(100_000 - boiledAfterPowerLoss, tank.amount());
 
-        // coolingFePerTick == 0 禁用主动保冷
-        CryoTank disabled = new CryoTank(CryoTank.capacityOf(200), RATE, 1000, 0);
-        assertEquals(1000, disabled.receiveEnergy(1000, false));
-        assertEquals(100_000, disabled.receive(fluid(100_000, Temperature.ofCelsius(-150.0), PurityGrade.HIGH), false));
+        // coolingPowerWatts == 0 禁用主动保冷
+        CryoTank disabled = new CryoTank(CryoTank.capacityOf(200), RATE, 1000L, 0L);
+        assertEquals(0L, disabled.coolingEnergyPerTick());
+        assertEquals(1000L, disabled.insert(1000L, false));
+        assertEquals(100_000L, disabled.receive(fluid(100_000, Temperature.ofCelsius(-150.0), PurityGrade.HIGH), false));
         long disabledBoiled = 0;
         for (int i = 0; i < 20; i++) {
             disabledBoiled += disabled.tick();
         }
         assertFalse(disabled.activeCooling());
-        assertEquals(1000, disabled.energyStored(), "保冷耗能配置为 0 时不耗电");
-        assertTrue(disabledBoiled > 0, "保冷耗能为 0 时按正常蒸发率损耗");
+        assertEquals(1000L, disabled.energyStoredJoules(), "保冷功率配置为 0 时不耗能");
+        assertTrue(disabledBoiled > 0, "保冷功率为 0 时按正常蒸发率损耗");
     }
 
     @Test
     void saveLoadRoundTripsEnergyAndActiveCooling() {
-        CryoTank tank = new CryoTank(CryoTank.capacityOf(500), RATE, 1000, 40);
-        assertEquals(400_000, tank.receive(fluid(400_000, Temperature.ofCelsius(-160.0), PurityGrade.HIGH), false));
-        assertEquals(500, tank.receiveEnergy(500, false));
-        assertEquals(0, tank.tick());
-        assertEquals(460, tank.energyStored());
+        CryoTank tank = new CryoTank(CryoTank.capacityOf(500), RATE, 1000L, 2000L);
+        assertEquals(400_000L, tank.receive(fluid(400_000, Temperature.ofCelsius(-160.0), PurityGrade.HIGH), false));
+        assertEquals(500L, tank.insert(500L, false));
+        assertEquals(0L, tank.tick());
+        assertEquals(400L, tank.energyStoredJoules());
         assertTrue(tank.activeCooling());
 
         CompoundTag saved = tank.save();
 
-        // 普通读档保留电量与主动保冷状态
-        CryoTank loaded = new CryoTank(CryoTank.capacityOf(500), RATE, 1000, 40);
+        // 普通读档保留焦耳与主动保冷状态
+        CryoTank loaded = new CryoTank(CryoTank.capacityOf(500), RATE, 1000L, 2000L);
         loaded.load(saved);
-        assertEquals(460, loaded.energyStored());
+        assertEquals(400L, loaded.energyStoredJoules());
         assertTrue(loaded.activeCooling());
-        assertEquals(400_000, loaded.amount());
+        assertEquals(400_000L, loaded.amount());
 
-        // loadKeepingOverflow 保留超容量流体且将电量夹到更小容量
-        CryoTank smaller = new CryoTank(CryoTank.capacityOf(200), RATE, 200, 40);
+        // 兼容旧 IntTag 存档键 "energy"
+        CompoundTag legacyIntTag = new CompoundTag();
+        legacyIntTag.putInt("energy", 320);
+        CryoTank legacyLoaded = new CryoTank(CryoTank.capacityOf(500), RATE, 1000L, 2000L);
+        legacyLoaded.load(legacyIntTag);
+        assertEquals(320L, legacyLoaded.energyStoredJoules(), "应兼容旧 IntTag 的 energy 字段");
+
+        // loadKeepingOverflow 保留超容量流体且将焦耳夹到更小容量
+        CryoTank smaller = new CryoTank(CryoTank.capacityOf(200), RATE, 200L, 2000L);
         smaller.loadKeepingOverflow(saved);
-        assertEquals(400_000, smaller.amount());
-        assertEquals(200, smaller.energyStored(), "电量按新容量上限夹紧");
+        assertEquals(400_000L, smaller.amount());
+        assertEquals(200L, smaller.energyStoredJoules(), "焦耳缓冲按新容量上限夹紧");
         assertTrue(smaller.activeCooling());
 
-        // coolingFePerTick == 0 时读档清除 activeCooling
-        CryoTank coolingDisabled = new CryoTank(CryoTank.capacityOf(500), RATE, 1000, 0);
+        // coolingPowerWatts == 0 时读档清除 activeCooling
+        CryoTank coolingDisabled = new CryoTank(CryoTank.capacityOf(500), RATE, 1000L, 0L);
         coolingDisabled.load(saved);
-        assertEquals(460, coolingDisabled.energyStored());
+        assertEquals(400L, coolingDisabled.energyStoredJoules());
         assertFalse(coolingDisabled.activeCooling(), "禁用保冷时读档应清除 activeCooling");
 
-        CryoTank coolingDisabledOverflow = new CryoTank(CryoTank.capacityOf(200), RATE, 200, 0);
+        CryoTank coolingDisabledOverflow = new CryoTank(CryoTank.capacityOf(200), RATE, 200L, 0L);
         coolingDisabledOverflow.loadKeepingOverflow(saved);
-        assertEquals(200, coolingDisabledOverflow.energyStored());
+        assertEquals(200L, coolingDisabledOverflow.energyStoredJoules());
         assertFalse(coolingDisabledOverflow.activeCooling());
 
         // 空罐读档即使旧 tag 带有 active_cooling=true 也应清除
         CompoundTag staleEmpty = new CompoundTag();
-        staleEmpty.putInt("energy", 300);
+        staleEmpty.putLong("energy", 300L);
         staleEmpty.putBoolean("active_cooling", true);
-        CryoTank emptyLoaded = new CryoTank(CryoTank.capacityOf(500), RATE, 1000, 40);
+        CryoTank emptyLoaded = new CryoTank(CryoTank.capacityOf(500), RATE, 1000L, 2000L);
         emptyLoaded.load(staleEmpty);
         assertTrue(emptyLoaded.isEmpty());
-        assertEquals(300, emptyLoaded.energyStored());
+        assertEquals(300L, emptyLoaded.energyStoredJoules());
         assertFalse(emptyLoaded.activeCooling(), "空罐读档应清除 activeCooling");
 
-        CryoTank emptyOverflowLoaded = new CryoTank(CryoTank.capacityOf(500), RATE, 1000, 40);
+        CryoTank emptyOverflowLoaded = new CryoTank(CryoTank.capacityOf(500), RATE, 1000L, 2000L);
         emptyOverflowLoaded.loadKeepingOverflow(staleEmpty);
         assertTrue(emptyOverflowLoaded.isEmpty());
-        assertEquals(300, emptyOverflowLoaded.energyStored());
+        assertEquals(300L, emptyOverflowLoaded.energyStoredJoules());
         assertFalse(emptyOverflowLoaded.activeCooling());
     }
 
     @Test
     void drainToEmptyResetsActiveCoolingButKeepsEnergyBuffer() {
-        CryoTank tank = new CryoTank(CryoTank.capacityOf(200), RATE, 1000, 40);
+        CryoTank tank = new CryoTank(CryoTank.capacityOf(200), RATE, 1000L, 2000L);
         tank.receive(fluid(1000, Temperature.ofCelsius(-140.0), PurityGrade.HIGH), false);
-        tank.receiveEnergy(200, false);
-        assertEquals(0, tank.tick());
-        assertEquals(160, tank.energyStored());
+        tank.insert(500L, false);
+        assertEquals(0L, tank.tick());
+        assertEquals(400L, tank.energyStoredJoules());
         assertTrue(tank.activeCooling());
 
         assertEquals(1000, tank.drain(1000, true).amount(), "模拟抽空不改状态");
         assertTrue(tank.activeCooling());
-        assertEquals(160, tank.energyStored());
+        assertEquals(400L, tank.energyStoredJoules());
 
         assertEquals(1000, tank.drain(1000, false).amount());
         assertTrue(tank.isEmpty());
         assertFalse(tank.activeCooling(), "抽空后关闭主动保冷");
-        assertEquals(160, tank.energyStored(), "抽空流体保留能量缓冲");
-        assertEquals(0, tank.tick());
-        assertEquals(160, tank.energyStored(), "空罐后续 tick 也不消耗能量缓冲");
+        assertEquals(400L, tank.energyStoredJoules(), "抽空流体保留能量缓冲");
+        assertEquals(0L, tank.tick());
+        assertEquals(400L, tank.energyStoredJoules(), "空罐后续 tick 也不消耗能量缓冲");
     }
 }

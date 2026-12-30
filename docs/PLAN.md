@@ -65,7 +65,7 @@ MI: Storage 是 MI Core 的**独立衍生模组**（独立仓库 / jar，硬前�
 > 堆垛机磨损按存取次数累计（容量 200000，`WearView.Provider` 暴露 `stacker`，模拟不计、读档保留）；
 > 已补齐磨损强制停机与扳手维护：`Asrs.wornOut()` 阻断 `insert`/`extract`/`relocate`/`tickTasks`（多格拆分入库在 `WEAR_CAPACITY_STEPS` 精确截断并返还余量，FIFO 队列与暂存保持守恒，`cancelQueue`/`takeOutput` 仍可取出），新增 `Asrs.repair()` + `AsrsBlock` 手持 `mi:wrench` 右键维修并同步 `DisplayRepairable`；`StorageHost.extractableCount` 对齐 `LocTakeCommand` `SIMULATE=1` 与真实取出（磨损/堵塞返回 0 或仅计暂存）。
 > 料箱穿梭库默认升级为 2 巷道 × 20 列 × 15 层 = 600 只料箱（规格 500–5000 料箱），每箱 16 件。
-> 低温储罐主动保冷（FE 接入）已完成：`CryoTank` 新增 10000 FE 缓冲与默认 `40 FE/tick` 保冷耗能（`CryoTankEnergyStorage` 暴露 `Capabilities.EnergyStorage.BLOCK`，仅接收不提取），罐内有液且电量足够时耗电抑制蒸发（`ACTIVE_COOLING=1`），空罐 0 FE 休眠，电量不足或 `coolingFePerTick=0` 恢复蒸发；`ControlPoint`/`DataPointProvider` 暴露 `ENERGY`/`ENERGY_CAPACITY`/`ACTIVE_COOLING`，`DisplayCooling` 同步驱动 `TankGaugeRenderer` 保冷状态灯，参数进 `tools/balance.json` / `BalancePreset` / `MiStorageConfig`（`cryo_tank.coolingFePerTick`）。
+> 低温储罐主动保冷（MI 原生 `EnergyPort` 接入）已完成：`CryoTank` 与 `CryoTankBlockEntity` 直接实现公开 `io.github.muxue1230.mi.api.energy.EnergyPort`（`EnergyMedium.ELECTRIC`、`VoltageTier.LV` 400 V、`CurrentType.ANY`），缓冲 `25000 J`、默认保冷功率 `2000 W`（`100 J/tick`），**不暴露 NeoForge FE**（FE 转换由主模组 `mi:grid_tie_converter` 负责）；罐内有液且能量足够时耗焦耳抑制蒸发（`ACTIVE_COOLING=1`），空罐不耗能，能量不足或 `coolingPowerWatts=0` 恢复蒸发；`ControlPoint`/`DataPointProvider` 暴露 `ENERGY`/`ENERGY_CAPACITY`/`COOLING_POWER`/`ACTIVE_COOLING`，`DisplayCooling` 同步驱动 `TankGaugeRenderer` 保冷状态灯，参数进 `tools/balance.json` / `BalancePreset` / `MiStorageConfig`（`cryo_tank.coolingPowerWatts`）。注：Core `0.8.2` 的 `EnergyEndpoints.find` 尚未适配公开 `api.energy.EnergyPort`，待 Core 侧适配后即可直连 `mi:lv_cable`。
 > 立体仓库 FIFO 任务队列 ≤16（`queueStore/queueExtract/tickTasks`，每 tick 处理一个任务，出库产物进 64 件暂存；
   满库入库等待不丢货；存读档/拆除守恒）已完成。
 > 球罐超压损毁（来料压力 > 1.6 bar：本次拒收 + 罐内全部泄放计入 VENTED + RUPTURED 损毁态拒收一切来料，
@@ -293,7 +293,7 @@ mi-storage/            独立仓库
 - 内部整数定点：**0.1 K / Pa / J / mB / tick**；JSON 写摄氏、bar。换算走 `Units`（`CUBIC_METER_MB=1000`、`STANDARD_STACK=64`、`INGOT_MB=144`、`ATMOSPHERE_PA`）。
 - 结构定义 `data/mi_storage/mi/structure/*.json`，容量/吞吐/速度/耗能写 `parameters`；配方 `mi:process`。
 - **数值改生成脚本再重跑，不手改生成的 JSON**（照 Core `gen_mvp.py`/`balance_check.py`/`gen_manual.py` 规约）。
-- 数值三档（原始 / MI 平衡 / 自定义）覆盖容量、吞吐、存取速度与 S3 低温罐保冷耗能（`cryo_tank.coolingFePerTick`，写进 `tools/balance.json` / `BalancePreset` / `MiStorageConfig`）。
+- 数值三档（原始 / MI 平衡 / 自定义）覆盖容量、吞吐、存取速度与 S3 低温罐保冷额定功率（`cryo_tank.coolingPowerWatts`，写进 `tools/balance.json` / `BalancePreset` / `MiStorageConfig`）。
 - 复用 Core 配置键，不另起一套：`ports.itemsPerTick=64`、`ports.fluidPerTick=1000`、`drops.stacksPerTick=8`、`plc.scanPeriodTicks=10`、`plc.budgetPerScan=1024`。
 - 批次存托盘登记簿，**不写进所含物品 NBT/组件**；满托物品只带托盘 UUID。
 

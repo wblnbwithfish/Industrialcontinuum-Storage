@@ -43,8 +43,9 @@ def render_manual(balance: dict) -> str:
     lane_rack = balance["lane_rack"]
     cryo_cap = bal["cryo_tank_capacity_cubic_meters"]
     cryo_boil = bal["cryo_tank_boil_off_permille_per_second"]
-    cryo_cooling_fe = bal["cryo_tank_cooling_fe_per_tick"]
-    cryo_energy_cap = balance["cryo_tank"]["energy_capacity_fe"]
+    cryo_cooling_watts = bal["cryo_tank_cooling_power_watts"]
+    cryo_cooling_j_tick = cryo_cooling_watts // 20
+    cryo_energy_cap_j = balance["cryo_tank"]["energy_capacity_joules"]
     cryo_min = balance["cryo_tank"]["min_cubic_meters"]
     cryo_max = balance["cryo_tank"]["max_cubic_meters"]
     sphere = balance["sphere_tank"]
@@ -113,8 +114,10 @@ def render_manual(balance: dict) -> str:
         f"多巷道高密度：{lane_rack['lanes']} 巷道 × 深度 {lane_rack['depth']} = {lane_rack['lanes'] * lane_rack['depth']} 托盘库位；"
         "FIFO/LIFO 由结构（方块类型）决定：驶入式后进先出、重力式先进先出；人工：手持整托右键入库、空手右键出库；`ControlPoint` |",
         "| 低温储罐（S3） | `mi_storage:cryo_tank` | "
-        f"大容量单液：容积 {cryo_cap} m³（范围 {cryo_min}–{cryo_max}）；接入 NeoForge FE 保冷（缓冲 {cryo_energy_cap} FE，"
-        f"有液时消耗 {cryo_cooling_fe} FE/tick 主动保冷抑制蒸发，空罐不耗电）；无电时按 {cryo_boil} ‰/s 持续蒸发（累计 BOILED_OFF）；"
+        f"大容量单液：容积 {cryo_cap} m³（范围 {cryo_min}–{cryo_max}）；接入 MI 原生 `EnergyPort` 保冷"
+        f"（LV 400 V、`CurrentType.ANY`，缓冲 {cryo_energy_cap_j} J，有液时消耗 {cryo_cooling_watts} W / "
+        f"{cryo_cooling_j_tick} J/tick 主动保冷抑制蒸发，空罐不耗能；不暴露 FE，外部 FE 互通由主模组并网变流器负责）；"
+        f"无电时按 {cryo_boil} ‰/s 持续蒸发（累计 BOILED_OFF）；"
         "生存拆除外泄至多 8 格流体源（不足 1 桶余量损失），创造拆除零外泄；`ControlPoint` |",
         "| 球罐（S3） | `mi_storage:sphere_tank` / `mi_storage:sphere_shell` | "
         f"球心控制器 + 球壳：外径 {sphere['min_diameter']}–{sphere['max_diameter']}，"
@@ -161,7 +164,7 @@ def render_manual(balance: dict) -> str:
         f"| 料仓容积 / 每 m³ 堆数 | {silo_m3} m³ / {spm} 堆/m³ |",
         f"| 常压储罐容积 / 额定压力 | {atm_cap} m³（{atm_min}–{atm_max}）/ {atm_bar} bar |",
         f"| 气柜容积 / 设定压力 | {gas_cap} m³（{gas_min}–{gas_max}）/ {gas_bar} bar |",
-        f"| 低温储罐容积 / 蒸发率 / 保冷耗能 | {cryo_cap} m³（{cryo_min}–{cryo_max}）/ {cryo_boil} ‰/s / {cryo_cooling_fe} FE/tick（缓冲 {cryo_energy_cap} FE） |",
+        f"| 低温储罐容积 / 蒸发率 / 保冷功率 | {cryo_cap} m³（{cryo_min}–{cryo_max}）/ {cryo_boil} ‰/s / {cryo_cooling_watts} W（{cryo_cooling_j_tick} J/tick，缓冲 {cryo_energy_cap_j} J） |",
         f"| 球罐外径 / 压力上限 / 安全阀 | {sphere['min_diameter']}–{sphere['max_diameter']} 格 / "
         f"{sphere['max_pressure_bar']} bar / {sphere['safety_valve_bar']} bar |",
         f"| 立体仓库巷道 / 列 / 层 | {asrs['lanes']} / {asrs['bays']} / {asrs['levels']}"
@@ -191,9 +194,9 @@ def render_manual(balance: dict) -> str:
         f"| 料仓环境湿度（%） | {raw['silo_humidity_percent']} | {bal['silo_humidity_percent']} |",
         f"| 堆场雨淋湿度（%） | {raw['yard_rain_humidity_percent']} | {bal['yard_rain_humidity_percent']} |",
         f"| 低温储罐蒸发率（‰/s） | {raw['cryo_tank_boil_off_permille_per_second']} | {bal['cryo_tank_boil_off_permille_per_second']} |",
-        f"| 低温储罐保冷耗能（FE/tick） | {raw['cryo_tank_cooling_fe_per_tick']} | {bal['cryo_tank_cooling_fe_per_tick']} |",
+        f"| 低温储罐保冷功率（W） | {raw['cryo_tank_cooling_power_watts']} | {bal['cryo_tank_cooling_power_watts']} |",
         "",
-        "> 耗能：S1 设施无 FE 耗能设备；S3 低温储罐接入 NeoForge FE 主动保冷（空罐休眠不耗电）。",
+        "> 耗能：S1 设施无耗能设备；S3 低温储罐接入 MI 原生 `EnergyPort`（J / W，LV 400 V，`CurrentType.ANY`，空罐休眠不耗能）；不暴露 FE，外部 FE 互通由主模组 `mi:grid_tie_converter` 负责。",
         "",
         "## 3. 数值三档预设",
         "",
@@ -215,7 +218,7 @@ def render_manual(balance: dict) -> str:
         f"| `drops.stacksPerTick` | {bal['drops_stacks_per_tick']} | 拆除掉落每 tick 最多堆数（仅 custom） |",
         f"| `atm_tank.capacityCubicMeters` / `maxPressureBar` | {atm_cap} / {atm_bar} | 常压储罐容积与额定压力（仅 custom） |",
         f"| `gas_holder.capacityCubicMeters` / `pressureBar` | {gas_cap} / {gas_bar} | 气柜容积与恒压设定（仅 custom） |",
-        f"| `cryo_tank.capacityCubicMeters` / `boilOffPermillePerSecond` / `coolingFePerTick` | {cryo_cap} / {cryo_boil} / {cryo_cooling_fe} | 低温储罐容积、蒸发率与保冷耗能（仅 custom） |",
+        f"| `cryo_tank.capacityCubicMeters` / `boilOffPermillePerSecond` / `coolingPowerWatts` | {cryo_cap} / {cryo_boil} / {cryo_cooling_watts} | 低温储罐容积、蒸发率与保冷功率（仅 custom） |",
         "",
         "## 4. 交互与界面（S1–S3）",
         "",
