@@ -184,6 +184,15 @@ public final class Asrs {
         return wearSteps >= WEAR_CAPACITY_STEPS;
     }
 
+    /** 维护修复堆垛机磨损；无磨损返回 {@code false}。 */
+    public boolean repair() {
+        if (wearSteps <= 0L) {
+            return false;
+        }
+        wearSteps = 0L;
+        return true;
+    }
+
     /** 磨损剩余比例（1.0 全新 → 0.0 磨完）。 */
     public double wearRemaining() {
         double remain = 1.0 - ((double) wearSteps / (double) WEAR_CAPACITY_STEPS);
@@ -210,10 +219,13 @@ public final class Asrs {
         return stack.isEmpty() ? ItemStack.EMPTY : stack.copy();
     }
 
-    /** 入库一整堆；成功返回空（全部收下），无空位返回原堆。 */
+    /** 入库一整堆；成功返回空（全部收下），无空位或已磨完返回原堆。 */
     public ItemStack insert(ItemStack stack, boolean simulate) {
         if (stack == null || stack.isEmpty()) {
             return ItemStack.EMPTY;
+        }
+        if (wornOut()) {
+            return stack.copy();
         }
         int maxStack = Math.max(1, stack.getMaxStackSize());
         int remaining = stack.getCount();
@@ -224,14 +236,15 @@ public final class Asrs {
                     freeSlots++;
                 }
             }
-            int accepted = Math.min(remaining, freeSlots * maxStack);
+            int wearBudget = (int) Math.min(freeSlots, WEAR_CAPACITY_STEPS - wearSteps);
+            int accepted = Math.min(remaining, wearBudget * maxStack);
             if (accepted <= 0) {
                 return stack.copy();
             }
             return remaining > accepted ? stack.copyWithCount(remaining - accepted) : ItemStack.EMPTY;
         }
         boolean placedAny = false;
-        while (remaining > 0) {
+        while (remaining > 0 && !wornOut()) {
             int bestScore = Integer.MAX_VALUE;
             int bestLane = -1;
             int bestBay = -1;
@@ -275,9 +288,9 @@ public final class Asrs {
         return remaining > 0 ? stack.copyWithCount(remaining) : ItemStack.EMPTY;
     }
 
-    /** 出库：选总代价最小的匹配库位，从该库位取至多 {@code maxCount}。 */
+    /** 出库：选总代价最小的匹配库位，从该库位取至多 {@code maxCount}；已磨完返回空。 */
     public ItemStack extract(Predicate<ItemStack> filter, int maxCount, boolean simulate) {
-        if (maxCount <= 0) {
+        if (maxCount <= 0 || wornOut()) {
             return ItemStack.EMPTY;
         }
         int bestScore = Integer.MAX_VALUE;
@@ -338,6 +351,9 @@ public final class Asrs {
      */
     public boolean relocate(Predicate<ItemStack> filter, int targetLane, int targetBay, int targetLevel,
                             int targetDepth, boolean simulate) {
+        if (wornOut()) {
+            return false;
+        }
         if (targetLane < 0 || targetLane >= lanes || targetBay < 0 || targetBay >= bays
                 || targetLevel < 0 || targetLevel >= levels || targetDepth < 0 || targetDepth >= deep) {
             return false;
@@ -479,7 +495,7 @@ public final class Asrs {
      * </ul>
      */
     public boolean tickTasks() {
-        if (taskQueue.isEmpty()) {
+        if (taskQueue.isEmpty() || wornOut()) {
             return false;
         }
         Task head = taskQueue.peekFirst();

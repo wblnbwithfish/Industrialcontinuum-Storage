@@ -2,6 +2,19 @@
 
 ## 未发布（接手整理）
 
+### 低温储罐 · 主动保冷 FE 能力接入与状态渲染
+
+- `CryoTank` 新增 `DEFAULT_ENERGY_CAPACITY = 10000`、`DEFAULT_COOLING_FE_PER_TICK = 40`、4 参构造及能量缓冲（`receiveEnergy`/`setEnergyStored`）：罐内有液且电量足够时每 tick 消耗 `coolingFePerTick` 抑制全部蒸发，空罐 0 FE 休眠，断电或 `coolingFePerTick=0` 恢复按累加器蒸发；`resetContents()` 清 `activeCooling` 同时保留 `energyStored`，存读档持久化 `"energy"` 与 `"active_cooling"`；
+- 新增 `CryoTankEnergyStorage`（仅接收）并在 `MiStorageNeoForge.onCapabilities` 为 `CRYO_TANK` 注册 `Capabilities.EnergyStorage.BLOCK`；`CryoTankBlockEntity` 接入 `MiStorageConfig.cryoTankCoolingFePerTick()`、`serverTick` 变更节流同步、`ControlPoint`/`DataPointProvider` 新增 `ENERGY`/`ENERGY_CAPACITY`/`ACTIVE_COOLING`（`energy`/`energy_capacity`/`active_cooling`）、瞬态 `DisplayCooling` 同步驱动 `TankGaugeRenderer` 顶部保冷状态灯；
+- `tools/balance.json`、`BalancePreset`、`MiStorageConfig`、`tools/balance_check.py` 与 `tools/gen_manual.py`（重生成 `docs/MANUAL.md`）同步新增 `energy_capacity_fe` 与 `coolingFePerTick` 参数；
+
+### 立体仓库 · 堆垛机磨损强制停机、`mi:wrench` 维护与 `loc_take` 模拟一致
+
+- `Asrs` 在 `insert`（含多格拆分 `WEAR_CAPACITY_STEPS` 精确截断与 `simulate` 磨损预算对齐）、`extract`、`relocate` 与 `tickTasks` 强制执行 `wornOut()` 停机保护（队列与暂存物品 100% 守恒，`cancelQueue`/`takeOutput` 仍可取出），新增 `Asrs.repair()` 清零磨损；
+- `AsrsBlock` 支持手持 `mi:wrench` 右键维护修复（客户端/服务端以 `displayRepairable` / `wearSteps > 0` 对齐，未磨损时返回 `PASS` 不误入库）；`AsrsBlockEntity` 同步瞬态 `DisplayRepairable`、`repair()` 即时刷新客户端、读档无 `TAG_WEAR` 时复位 `wearSteps = 0L`；
+- `StorageHost` 新增 `extractableCount(Item)`（`AsrsBlockEntity` 覆盖以计入暂存与磨损状态），`LocTakeCommand` `SIMULATE=1` 改走 `extractableCount` 修复与真实出库不一致的问题；
+- 新增 6 条单测（`CryoTankTest` / `AsrsTest` / `AsrsQueueTest`）与 3 条 GameTest（`CryoTankGameTests`、`AsrsGameTests`、`LocWriteCommandGameTests`）+ 扩展 `ClientSyncGameTests`，绿基线 **240 单测（40 类，0 失败/错误/跳过）+ 175 GameTest + `balance_check.py` + 四阶段 `ci_check.py`**。
+
 ### 配方与研究 · 全 38 注册物品生存合成配方与 11 主题 MI 研究树
 
 - `tools/gen_storage.py` 生成全部 38/38 个 `MiStorageBlocks.ITEMS` 注册物品（35 方块 + `label`、`forklift_spawn_egg`、`agv_spawn_egg`）的标准工作台有序/无序配方 `data/mi_storage/recipe/*.json`；

@@ -221,4 +221,59 @@ class AsrsQueueTest extends McTestBase {
         assertEquals(0, restored.queueSize());
         assertTrue(restored.outputEmpty());
     }
+
+    @Test
+    void wornOutPausesQueueWithoutLosingItemsAndResumesAfterRepair() {
+        Asrs asrs = new Asrs(1, 2, 1, 1);
+        assertTrue(asrs.insert(stack(Items.SAND, 5), false).isEmpty());
+        assertTrue(asrs.queueStore(stack(Items.GRAVEL, 3)));
+        assertTrue(asrs.queueExtract(stack(Items.SAND, 2), 2));
+
+        asrs.setWearSteps(Asrs.WEAR_CAPACITY_STEPS);
+        assertTrue(asrs.wornOut());
+        for (int i = 0; i < 3; i++) {
+            assertFalse(asrs.tickTasks(), "磨完时队列暂停不推进");
+        }
+        assertEquals(2, asrs.queueSize(), "暂停期间 STORE 与 EXTRACT 任务均保留");
+        assertEquals(Asrs.TaskKind.STORE, asrs.peekTask().kind());
+        assertEquals(3, asrs.peekTask().stack().getCount());
+        assertEquals(0L, asrs.completedTasks());
+        assertEquals(0L, asrs.failedTasks());
+        assertEquals(0, asrs.count(s -> s.is(Items.GRAVEL)));
+        assertEquals(5, asrs.count(s -> s.is(Items.SAND)));
+        assertTrue(asrs.outputEmpty());
+        assertEquals(Asrs.WEAR_CAPACITY_STEPS, asrs.wearSteps());
+
+        // 磨完暂停期间取消队列仍保证所有在途/暂存物品守恒
+        Asrs cancelCheck = new Asrs(1, 2, 1, 1);
+        assertTrue(cancelCheck.insert(stack(Items.SAND, 5), false).isEmpty());
+        cancelCheck.restoreOutput(stack(Items.DIRT, 4));
+        assertTrue(cancelCheck.queueStore(stack(Items.GRAVEL, 3)));
+        assertTrue(cancelCheck.queueExtract(stack(Items.SAND, 2), 2));
+        cancelCheck.setWearSteps(Asrs.WEAR_CAPACITY_STEPS);
+        assertFalse(cancelCheck.tickTasks());
+        List<ItemStack> returned = cancelCheck.cancelQueue();
+        assertEquals(2, returned.size(), "磨完取消返还暂存与待入库物品");
+        long returnedCount = returned.stream().mapToLong(ItemStack::getCount).sum();
+        assertEquals(12L, cancelCheck.totalCount() + returnedCount, "磨完取消仍严格守恒");
+        assertEquals(0, cancelCheck.queueSize());
+        assertTrue(cancelCheck.outputEmpty());
+
+        // 修复后恢复处理原暂停队列
+        assertTrue(asrs.repair());
+        assertFalse(asrs.wornOut());
+        assertTrue(asrs.tickTasks(), "修复后继续处理队首 STORE");
+        assertEquals(3, asrs.count(s -> s.is(Items.GRAVEL)));
+        assertEquals(1, asrs.queueSize());
+        assertEquals(1L, asrs.completedTasks());
+
+        assertTrue(asrs.tickTasks(), "修复后继续处理后续 EXTRACT");
+        assertEquals(0, asrs.queueSize());
+        assertEquals(2L, asrs.completedTasks());
+        assertEquals(0L, asrs.failedTasks());
+        assertEquals(3, asrs.count(s -> s.is(Items.SAND)));
+        assertEquals(Items.SAND, asrs.output().getItem());
+        assertEquals(2, asrs.output().getCount());
+        assertEquals(8L, asrs.totalCount() + asrs.output().getCount(), "恢复执行后物品总量守恒");
+    }
 }

@@ -5,18 +5,27 @@ import io.github.muxue1230.mi.storage.neoforge.MiStorageBlocks;
 import io.github.muxue1230.mi.storage.neoforge.asrs.AsrsBlockEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.ItemInteractionResult;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.items.IItemHandler;
-import net.minecraft.world.phys.AABB;
 
 import java.util.List;
 
@@ -262,5 +271,94 @@ public final class AsrsGameTests {
             while (!be.extract(s -> true, 64, false).isEmpty()) {}
             helper.succeed();
         });
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 120)
+    public void asrs_wear_blocks_operations_and_wrench_repairs(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos rel = new BlockPos(2, 1, 2);
+        helper.setBlock(rel, MiStorageBlocks.ASRS_SINGLE.get());
+        BlockPos abs = helper.absolutePos(rel);
+        helper.assertTrue(level.getBlockEntity(abs) instanceof AsrsBlockEntity, "单深立体仓库方块实体应存在");
+        AsrsBlockEntity be = (AsrsBlockEntity) level.getBlockEntity(abs);
+
+        Item wrench = BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("mi", "wrench"));
+        helper.assertTrue(wrench != null, "Core 应注册 mi:wrench");
+        Player player = helper.makeMockPlayer(GameType.SURVIVAL);
+
+        try {
+            helper.assertTrue(be.insert(new ItemStack(Items.IRON_INGOT, 64), false).isEmpty(), "入库 64 铁");
+            helper.assertTrue(be.queueStore(new ItemStack(Items.SAND, 16)), "入队沙 16");
+            be.asrs().setWearSteps(Asrs.WEAR_CAPACITY_STEPS);
+
+            helper.assertTrue(be.asrs().wornOut(), "磨损应达到上限");
+            helper.assertTrue(Math.abs(be.readControl("WORN_OUT") - 1.0) < 1e-9, "WORN_OUT=1");
+            helper.assertTrue(be.wearParts().get(0).isWornOut(), "WearView.isWornOut=true");
+            helper.assertValueEqual(4, be.insert(new ItemStack(Items.DIRT, 4), false).getCount(), "磨完拒绝新入库");
+            helper.assertTrue(be.extract(s -> s.is(Items.IRON_INGOT), 1, false).isEmpty(), "磨完拒绝从库位出库");
+
+            helper.runAfterDelay(3, () -> {
+                try {
+                    helper.assertValueEqual(1, be.asrs().queueSize(), "磨完时队列暂停不丢任务");
+                    helper.assertTrue(be.asrs().peekTask().stack().is(Items.SAND), "队首沙入库任务仍在");
+                    helper.assertValueEqual(0, be.count(s -> s.is(Items.SAND)), "磨完时沙尚未入库");
+
+                    BlockState state = level.getBlockState(abs);
+                    BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(abs), Direction.UP, abs, false);
+                    ItemStack wrenchStack = new ItemStack(wrench);
+                    player.setItemInHand(InteractionHand.MAIN_HAND, wrenchStack);
+
+                    // 手持扳手右键磨完的 AS/RS：完成修复
+                    ItemInteractionResult repaired = state.useItemOn(
+                            wrenchStack, level, player, InteractionHand.MAIN_HAND, hit);
+                    helper.assertTrue(repaired.consumesAction(), "扳手修复应消耗交互");
+                    helper.assertFalse(be.asrs().wornOut(), "修复后 wornOut=false");
+                    helper.assertTrue(be.asrs().wearSteps() == 0L, "修复后 wearSteps=0");
+                    helper.assertTrue(Math.abs(be.readControl("WORN_OUT")) < 1e-9, "修复后 WORN_OUT=0");
+                    helper.assertFalse(be.wearParts().get(0).isWornOut(), "修复后 WearView.isWornOut=false");
+
+                    // 再次手持扳手右键全新 AS/RS：PASS 且不会误把扳手存入 AS/RS
+                    ItemInteractionResult noop = state.useItemOn(
+                            wrenchStack, level, player, InteractionHand.MAIN_HAND, hit);
+                    helper.assertValueEqual(ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION, noop,
+                            "无磨损时扳手右键应透传且不消费");
+                    helper.assertValueEqual(0, be.count(s -> s.is(wrench)), "扳手不得被误投入库");
+
+                    // 修复后存读档加载到曾磨损实例上：wearSteps 应归 0
+                    CompoundTag saved = be.saveWithFullMetadata(level.registryAccess());
+                    AsrsBlockEntity copy = new AsrsBlockEntity(abs,
+                            MiStorageBlocks.ASRS_SINGLE.get().defaultBlockState());
+                    copy.asrs().setWearSteps(Asrs.WEAR_CAPACITY_STEPS);
+                    copy.loadWithComponents(saved, level.registryAccess());
+                    helper.assertTrue(copy.asrs().wearSteps() == 0L, "读档修复态应清零旧磨损");
+                    helper.assertFalse(copy.asrs().wornOut(), "读档后不再磨完");
+
+                    // 修复后原暂停队列自动恢复执行，物品守恒
+                    GametestWait.waitUntil(helper, () -> be.asrs().queueSize() == 0, 20, () -> {
+                        helper.assertValueEqual(16, be.count(s -> s.is(Items.SAND)), "恢复后排队沙 16 入库");
+                        helper.assertValueEqual(64, be.count(s -> s.is(Items.IRON_INGOT)), "原有铁 64 守恒");
+                        helper.assertValueEqual(80L, be.totalCount(), "修复后总库存 80 守恒");
+                        helper.assertValueEqual(64, be.extract(s -> s.is(Items.IRON_INGOT), 64, false).getCount(),
+                                "修复后可正常取出铁");
+                        helper.assertValueEqual(16, be.extract(s -> s.is(Items.SAND), 16, false).getCount(),
+                                "修复后可正常取出沙");
+                        helper.assertValueEqual(0L, be.totalCount(), "清理后库存归零");
+                        player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+                        helper.setBlock(rel, Blocks.AIR.defaultBlockState());
+                        helper.succeed();
+                    });
+                } catch (Throwable t) {
+                    player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+                    be.cancelQueue();
+                    be.asrs().clear();
+                    throw t;
+                }
+            });
+        } catch (Throwable t) {
+            player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+            be.cancelQueue();
+            be.asrs().clear();
+            throw t;
+        }
     }
 }

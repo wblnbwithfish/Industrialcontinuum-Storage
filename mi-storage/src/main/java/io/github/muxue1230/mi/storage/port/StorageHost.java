@@ -51,6 +51,17 @@ public interface StorageHost extends ItemEndpoint {
         return count(stack -> !stack.isEmpty() && stack.is(item));
     }
 
+    /**
+     * 模拟模式下当前实际可取出的指定物品总量（默认先试算 1 件，堵塞/磨损等禁出状态返回 0）。
+     */
+    default long extractableCount(Item item) {
+        if (item == null) {
+            return 0L;
+        }
+        ItemStack probe = extract(stack -> stack.is(item), 1, true);
+        return (probe == null || probe.isEmpty()) ? 0L : countItem(item);
+    }
+
     /** 库内不同物品种类数（只统计非空库位）。 */
     default int kinds() {
         Set<Item> kinds = new HashSet<>();

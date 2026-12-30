@@ -52,6 +52,7 @@ public class AsrsBlockEntity extends BlockEntity implements StorageHost, Control
     private static final String TAG_DISPLAY_QUEUE = "DisplayQueue";
     private static final String TAG_DISPLAY_WORN = "DisplayWorn";
     private static final String TAG_DISPLAY_STEP = "DisplayStep";
+    private static final String TAG_DISPLAY_REPAIRABLE = "DisplayRepairable";
 
     private final Asrs asrs;
     private String label = "";
@@ -63,12 +64,14 @@ public class AsrsBlockEntity extends BlockEntity implements StorageHost, Control
     private int displayQueue;
     private boolean displayWorn;
     private long displayStep;
+    private boolean displayRepairable;
 
-    /** 服务端变化检测缓存：仅在四项摘要之一变化时才发包同步。 */
+    /** 服务端变化检测缓存：仅在摘要变化时才发包同步。 */
     private int lastSyncedOccupied = -1;
     private int lastSyncedQueueSize = -1;
     private boolean lastSyncedWornOut;
     private long lastSyncedSteps = -1L;
+    private boolean lastSyncedRepairable;
 
     public AsrsBlockEntity(BlockPos pos, BlockState state) {
         super(MiStorageBlockEntities.ASRS.get(), pos, state);
@@ -96,11 +99,16 @@ public class AsrsBlockEntity extends BlockEntity implements StorageHost, Control
         return displayStep;
     }
 
+    public boolean displayRepairable() {
+        return displayRepairable;
+    }
+
     private void snapshotSyncedState() {
         lastSyncedOccupied = asrs.occupied();
         lastSyncedQueueSize = asrs.queueSize();
         lastSyncedWornOut = asrs.wornOut();
         lastSyncedSteps = asrs.totalSteps();
+        lastSyncedRepairable = asrs.wearSteps() > 0L;
     }
 
     private void syncIfChanged() {
@@ -108,12 +116,15 @@ public class AsrsBlockEntity extends BlockEntity implements StorageHost, Control
         int q = asrs.queueSize();
         boolean worn = asrs.wornOut();
         long steps = asrs.totalSteps();
+        boolean repairable = asrs.wearSteps() > 0L;
         if (occ != lastSyncedOccupied || q != lastSyncedQueueSize
-                || worn != lastSyncedWornOut || steps != lastSyncedSteps) {
+                || worn != lastSyncedWornOut || steps != lastSyncedSteps
+                || repairable != lastSyncedRepairable) {
             lastSyncedOccupied = occ;
             lastSyncedQueueSize = q;
             lastSyncedWornOut = worn;
             lastSyncedSteps = steps;
+            lastSyncedRepairable = repairable;
             if (level != null && !level.isClientSide) {
                 level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 3);
             }
@@ -187,6 +198,16 @@ public class AsrsBlockEntity extends BlockEntity implements StorageHost, Control
         return held;
     }
 
+    /** 维护修复堆垛机磨损；无磨损返回 {@code false}。 */
+    public boolean repair() {
+        if (!asrs.repair()) {
+            return false;
+        }
+        setChanged();
+        syncIfChanged();
+        return true;
+    }
+
     @Override
     public int count(Predicate<ItemStack> filter) {
         return asrs.count(filter);
@@ -218,6 +239,19 @@ public class AsrsBlockEntity extends BlockEntity implements StorageHost, Control
     @Override
     public long countItem(net.minecraft.world.item.Item item) {
         return asrs.countItem(item);
+    }
+
+    @Override
+    public long extractableCount(net.minecraft.world.item.Item item) {
+        if (item == null) {
+            return 0L;
+        }
+        ItemStack cached = asrs.output();
+        long stagedCount = (!cached.isEmpty() && cached.is(item)) ? cached.getCount() : 0L;
+        if (asrs.wornOut()) {
+            return stagedCount;
+        }
+        return stagedCount + asrs.countItem(item);
     }
 
     @Override
@@ -445,6 +479,8 @@ public class AsrsBlockEntity extends BlockEntity implements StorageHost, Control
         }
         if (tag.contains(TAG_WEAR)) {
             asrs.setWearSteps(tag.getLong(TAG_WEAR));
+        } else if (tag.contains(TAG_SLOTS)) {
+            asrs.setWearSteps(0L);
         }
         if (tag.contains(TAG_SLOTS) || tag.contains(TAG_QUEUE) || tag.contains(TAG_OUTPUT)) {
             asrs.clearQueueAndOutput();
@@ -500,6 +536,9 @@ public class AsrsBlockEntity extends BlockEntity implements StorageHost, Control
         tag.putInt(TAG_DISPLAY_QUEUE, asrs.queueSize());
         tag.putBoolean(TAG_DISPLAY_WORN, asrs.wornOut());
         tag.putLong(TAG_DISPLAY_STEP, asrs.totalSteps());
+        if (asrs.wearSteps() > 0L) {
+            tag.putBoolean(TAG_DISPLAY_REPAIRABLE, true);
+        }
         return tag;
     }
 
@@ -511,5 +550,6 @@ public class AsrsBlockEntity extends BlockEntity implements StorageHost, Control
         displayQueue = Math.max(0, tag.getInt(TAG_DISPLAY_QUEUE));
         displayWorn = tag.getBoolean(TAG_DISPLAY_WORN);
         displayStep = Math.max(0L, tag.getLong(TAG_DISPLAY_STEP));
+        displayRepairable = tag.getBoolean(TAG_DISPLAY_REPAIRABLE);
     }
 }

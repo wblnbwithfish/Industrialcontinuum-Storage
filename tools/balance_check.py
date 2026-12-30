@@ -39,8 +39,8 @@ def check_preset_enum(balance: dict) -> None:
     crates = balance["crates"]
     for name, preset_id, args_raw in entries:
         args = [a.strip() for a in args_raw.split(",")]
-        check(len(args) == 17, f"BalancePreset.{name} 参数个数应为 17，实际 {len(args)}")
-        if len(args) != 17:
+        check(len(args) == 18, f"BalancePreset.{name} 参数个数应为 18，实际 {len(args)}")
+        if len(args) != 18:
             continue
         iron, steel, stainless = int(args[0]), int(args[1]), int(args[2])
         silo_m3 = int(args[3])
@@ -54,6 +54,7 @@ def check_preset_enum(balance: dict) -> None:
         gas_bar = float(args[14].rstrip("Dd"))
         cryo_cap = int(args[15])
         cryo_boil = float(args[16].rstrip("Dd"))
+        cryo_cooling = int(args[17])
 
         check((iron, steel, stainless) == (crates["iron_slots"], crates["steel_slots"], crates["stainless_slots"]),
               f"BalancePreset.{name} 工业箱槽数与 balance.json 不一致: {(iron, steel, stainless)}")
@@ -76,6 +77,8 @@ def check_preset_enum(balance: dict) -> None:
         check(cryo_cap == expected["cryo_tank_capacity_cubic_meters"], f"BalancePreset.{name} 低温储罐容积不一致")
         check(abs(cryo_boil - expected["cryo_tank_boil_off_permille_per_second"]) < 1e-9,
               f"BalancePreset.{name} 低温储罐蒸发率不一致")
+        check(cryo_cooling == expected["cryo_tank_cooling_fe_per_tick"],
+              f"BalancePreset.{name} 低温储罐保冷耗能不一致")
 
 
 def parse_config_sections(text: str) -> dict[str, dict[str, str]]:
@@ -125,6 +128,7 @@ def check_config(balance: dict) -> None:
         ("gas_holder", "pressureBar", bal["gas_holder_pressure_bar"]),
         ("cryo_tank", "capacityCubicMeters", bal["cryo_tank_capacity_cubic_meters"]),
         ("cryo_tank", "boilOffPermillePerSecond", bal["cryo_tank_boil_off_permille_per_second"]),
+        ("cryo_tank", "coolingFePerTick", bal["cryo_tank_cooling_fe_per_tick"]),
     ]
     for section, key, expected in pairs:
         actual = num(section, key)
@@ -287,6 +291,12 @@ def check_java_constants(balance: dict) -> None:
     check(m is not None and abs(float(m.group(1))
                                  - balance["presets"]["balanced"]["cryo_tank_boil_off_permille_per_second"]) < 1e-9,
           "CryoTank.DEFAULT_BOIL_OFF_PERMILLE_PER_SECOND 不一致")
+    m = re.search(r"DEFAULT_ENERGY_CAPACITY = (\d+);", cryo)
+    check(m is not None and int(m.group(1)) == cryo_spec["energy_capacity_fe"],
+          "CryoTank.DEFAULT_ENERGY_CAPACITY 不一致")
+    m = re.search(r"DEFAULT_COOLING_FE_PER_TICK = (\d+);", cryo)
+    check(m is not None and int(m.group(1)) == balance["presets"]["balanced"]["cryo_tank_cooling_fe_per_tick"],
+          "CryoTank.DEFAULT_COOLING_FE_PER_TICK 不一致")
 
 
 def check_generated_files(balance: dict) -> None:

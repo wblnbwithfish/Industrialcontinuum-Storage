@@ -43,6 +43,8 @@ def render_manual(balance: dict) -> str:
     lane_rack = balance["lane_rack"]
     cryo_cap = bal["cryo_tank_capacity_cubic_meters"]
     cryo_boil = bal["cryo_tank_boil_off_permille_per_second"]
+    cryo_cooling_fe = bal["cryo_tank_cooling_fe_per_tick"]
+    cryo_energy_cap = balance["cryo_tank"]["energy_capacity_fe"]
     cryo_min = balance["cryo_tank"]["min_cubic_meters"]
     cryo_max = balance["cryo_tank"]["max_cubic_meters"]
     sphere = balance["sphere_tank"]
@@ -111,8 +113,9 @@ def render_manual(balance: dict) -> str:
         f"多巷道高密度：{lane_rack['lanes']} 巷道 × 深度 {lane_rack['depth']} = {lane_rack['lanes'] * lane_rack['depth']} 托盘库位；"
         "FIFO/LIFO 由结构（方块类型）决定：驶入式后进先出、重力式先进先出；人工：手持整托右键入库、空手右键出库；`ControlPoint` |",
         "| 低温储罐（S3） | `mi_storage:cryo_tank` | "
-        f"大容量单液：容积 {cryo_cap} m³（范围 {cryo_min}–{cryo_max}）；持续蒸发损耗 {cryo_boil} ‰/s"
-        "（按存量每 tick 蒸发，累计 BOILED_OFF；需再液化或保冷抵消）；生存拆除外泄至多 8 格流体源（不足 1 桶余量损失），创造拆除零外泄；`ControlPoint` |",
+        f"大容量单液：容积 {cryo_cap} m³（范围 {cryo_min}–{cryo_max}）；接入 NeoForge FE 保冷（缓冲 {cryo_energy_cap} FE，"
+        f"有液时消耗 {cryo_cooling_fe} FE/tick 主动保冷抑制蒸发，空罐不耗电）；无电时按 {cryo_boil} ‰/s 持续蒸发（累计 BOILED_OFF）；"
+        "生存拆除外泄至多 8 格流体源（不足 1 桶余量损失），创造拆除零外泄；`ControlPoint` |",
         "| 球罐（S3） | `mi_storage:sphere_tank` / `mi_storage:sphere_shell` | "
         f"球心控制器 + 球壳：外径 {sphere['min_diameter']}–{sphere['max_diameter']}，"
         "容量 = 净容积 m³ × 1000 mB；接入 `VesselSafety`：来料压力 > 安全阀设定压力泄放 10%（VENTED）；"
@@ -121,8 +124,8 @@ def render_manual(balance: dict) -> str:
         "| 立体仓库（S3） | `mi_storage:asrs_single` / `mi_storage:asrs_double` | "
         f"堆垛机调度 {asrs['lanes']} 巷道 × {asrs['bays']} 列 × {asrs['levels']} 层："
         f"单深 {asrs_single_slots} 库位 / 双深 {asrs_double_slots} 库位；双深优先后排、取后排倒库额外计 2 步；"
-        f"堆垛机磨损容量 {asrs_wear} 次存取（`WearView.Provider`）；FIFO 任务队列 ≤{asrs['max_queue']}"
-        "（出库产物进暂存）；人工：手持物品右键入库、空手右键出库；`ControlPoint` |",
+        f"堆垛机磨损容量 {asrs_wear} 次存取（`WearView.Provider`），磨完后暂停入/出/移库与队列推进（保留队列不丢货），手持 `mi:wrench` 右键修复；"
+        f"FIFO 任务队列 ≤{asrs['max_queue']}（出库产物进暂存）；人工：手持物品右键入库、空手右键出库；`ControlPoint` |",
         "| 冷库（S3） | `mi_storage:cold_room` / `mi_storage:cold_panel` | "
         f"围护封闭空间（洪水填充 ≤{zone_max} 格，最少 {zone_min} 格），成型/围护变动时校验；"
         "目标温度 -30–10°C（默认 -5°C），每 tick 变 0.1°C；≤4°C 腐烂延缓 0.25 倍；`ControlPoint` |",
@@ -158,7 +161,7 @@ def render_manual(balance: dict) -> str:
         f"| 料仓容积 / 每 m³ 堆数 | {silo_m3} m³ / {spm} 堆/m³ |",
         f"| 常压储罐容积 / 额定压力 | {atm_cap} m³（{atm_min}–{atm_max}）/ {atm_bar} bar |",
         f"| 气柜容积 / 设定压力 | {gas_cap} m³（{gas_min}–{gas_max}）/ {gas_bar} bar |",
-        f"| 低温储罐容积 / 蒸发率 | {cryo_cap} m³（{cryo_min}–{cryo_max}）/ {cryo_boil} ‰/s |",
+        f"| 低温储罐容积 / 蒸发率 / 保冷耗能 | {cryo_cap} m³（{cryo_min}–{cryo_max}）/ {cryo_boil} ‰/s / {cryo_cooling_fe} FE/tick（缓冲 {cryo_energy_cap} FE） |",
         f"| 球罐外径 / 压力上限 / 安全阀 | {sphere['min_diameter']}–{sphere['max_diameter']} 格 / "
         f"{sphere['max_pressure_bar']} bar / {sphere['safety_valve_bar']} bar |",
         f"| 立体仓库巷道 / 列 / 层 | {asrs['lanes']} / {asrs['bays']} / {asrs['levels']}"
@@ -188,8 +191,9 @@ def render_manual(balance: dict) -> str:
         f"| 料仓环境湿度（%） | {raw['silo_humidity_percent']} | {bal['silo_humidity_percent']} |",
         f"| 堆场雨淋湿度（%） | {raw['yard_rain_humidity_percent']} | {bal['yard_rain_humidity_percent']} |",
         f"| 低温储罐蒸发率（‰/s） | {raw['cryo_tank_boil_off_permille_per_second']} | {bal['cryo_tank_boil_off_permille_per_second']} |",
+        f"| 低温储罐保冷耗能（FE/tick） | {raw['cryo_tank_cooling_fe_per_tick']} | {bal['cryo_tank_cooling_fe_per_tick']} |",
         "",
-        "> 耗能：S1 设施无 FE 耗能设备（耗能参数留到 S2 进入数值表）。",
+        "> 耗能：S1 设施无 FE 耗能设备；S3 低温储罐接入 NeoForge FE 主动保冷（空罐休眠不耗电）。",
         "",
         "## 3. 数值三档预设",
         "",
@@ -211,7 +215,7 @@ def render_manual(balance: dict) -> str:
         f"| `drops.stacksPerTick` | {bal['drops_stacks_per_tick']} | 拆除掉落每 tick 最多堆数（仅 custom） |",
         f"| `atm_tank.capacityCubicMeters` / `maxPressureBar` | {atm_cap} / {atm_bar} | 常压储罐容积与额定压力（仅 custom） |",
         f"| `gas_holder.capacityCubicMeters` / `pressureBar` | {gas_cap} / {gas_bar} | 气柜容积与恒压设定（仅 custom） |",
-        f"| `cryo_tank.capacityCubicMeters` / `boilOffPermillePerSecond` | {cryo_cap} / {cryo_boil} | 低温储罐容积与蒸发率（仅 custom） |",
+        f"| `cryo_tank.capacityCubicMeters` / `boilOffPermillePerSecond` / `coolingFePerTick` | {cryo_cap} / {cryo_boil} / {cryo_cooling_fe} | 低温储罐容积、蒸发率与保冷耗能（仅 custom） |",
         "",
         "## 4. 交互与界面（S1–S3）",
         "",
@@ -252,6 +256,7 @@ def render_manual(balance: dict) -> str:
         "空桶右键装满 1000 mB 得流体桶；流体桶右键倒入 1000 mB 得空桶（走同一 `FluidHandler`，受容量/单液/压力/纯度约束）；"
         "生存拆除液体罐（含未成型球罐）在周围外泄至多 8 格流体源并清空（不足 1000 mB 余量损失），气柜直接放散不放液体方块；创造模式拆除均零外泄 |",
         "| 球罐（损毁态） | 手持 Core 扳手 `mi:wrench` 右键球罐控制器清除 `RUPTURED` 损毁态并恢复收料；非扳手物品不生效 |",
+        "| 立体仓库（磨损维护） | 堆垛机磨损达到上限（`WORN_OUT`）后停止入库/出库/移库并暂停队列推进（队列与暂存不丢货，暂存可继续取出）；手持 `mi:wrench` 右键控制器清零磨损恢复运行 |",
         "| 叉车 / AGV 生成 | 创造页签 `mi_storage:storage` 内 `mi_storage:forklift_spawn_egg` / `mi_storage:agv_spawn_egg`，"
         "右键地面生成；世界内以多部件 3D 模型（64×64 UV 图集）显示 |",
         "| 叉车 | 普通右键叉车骑乘（沿乘客朝向固定速度前进）；潜行 + 右键叉车：空槽时从叉车紧邻方块里找一托取走"

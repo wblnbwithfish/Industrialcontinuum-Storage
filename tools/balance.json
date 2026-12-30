@@ -45,7 +45,8 @@
   },
   "cryo_tank": {
     "min_cubic_meters": 200,
-    "max_cubic_meters": 2000
+    "max_cubic_meters": 2000,
+    "energy_capacity_fe": 10000
   },
   "sphere_tank": {
     "min_diameter": 9,
@@ -88,7 +89,8 @@
       "gas_holder_capacity_cubic_meters": 1000,
       "gas_holder_pressure_bar": 1.0,
       "cryo_tank_capacity_cubic_meters": 500,
-      "cryo_tank_boil_off_permille_per_second": 2.0
+      "cryo_tank_boil_off_permille_per_second": 2.0,
+      "cryo_tank_cooling_fe_per_tick": 40
     },
     "balanced": {
       "silo_capacity_cubic_meters": 200,
@@ -104,7 +106,8 @@
       "gas_holder_capacity_cubic_meters": 1000,
       "gas_holder_pressure_bar": 1.0,
       "cryo_tank_capacity_cubic_meters": 500,
-      "cryo_tank_boil_off_permille_per_second": 1.0
+      "cryo_tank_boil_off_permille_per_second": 1.0,
+      "cryo_tank_cooling_fe_per_tick": 40
     }
   }
 }

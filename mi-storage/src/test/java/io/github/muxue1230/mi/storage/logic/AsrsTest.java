@@ -220,4 +220,68 @@ class AsrsTest extends McTestBase {
             assertTrue(s.isEmpty() || s.getCount() <= s.getMaxStackSize(), "每库位不超过单堆上限");
         }
     }
+
+    @Test
+    void wornOutBlocksOperationsUntilRepaired() {
+        Asrs asrs = new Asrs(1, 3, 1, 1);
+        assertTrue(asrs.insert(stack(Items.SAND, 10), false).isEmpty());
+        assertEquals(1L, asrs.wearSteps());
+        assertTrue(asrs.repair(), "有磨损时 repair 返回 true");
+        assertEquals(0L, asrs.wearSteps());
+        assertFalse(asrs.repair(), "无磨损时 repair 返回 false");
+
+        asrs.setWearSteps(Asrs.WEAR_CAPACITY_STEPS);
+        assertTrue(asrs.wornOut());
+        assertEquals(0.0, asrs.wearRemaining(), 1e-9);
+        long stepsBefore = asrs.totalSteps();
+        long wearBefore = asrs.wearSteps();
+
+        assertEquals(5, asrs.insert(stack(Items.GRAVEL, 5), true).getCount(), "磨完模拟入库拒绝");
+        assertEquals(5, asrs.insert(stack(Items.GRAVEL, 5), false).getCount(), "磨完真实入库拒绝并原样返还");
+        assertTrue(asrs.extract(s -> s.is(Items.SAND), 5, true).isEmpty(), "磨完模拟出库返回空");
+        assertTrue(asrs.extract(s -> s.is(Items.SAND), 5, false).isEmpty(), "磨完真实出库返回空");
+        assertFalse(asrs.relocate(s -> s.is(Items.SAND), 0, 1, 0, 0, true), "磨完模拟移库拒绝");
+        assertFalse(asrs.relocate(s -> s.is(Items.SAND), 0, 1, 0, 0, false), "磨完真实移库拒绝");
+        assertEquals(stepsBefore, asrs.totalSteps(), "磨完拒收不增步数");
+        assertEquals(wearBefore, asrs.wearSteps(), "磨完拒收不增磨损");
+        assertEquals(10, asrs.count(s -> s.is(Items.SAND)), "库存未丢失");
+        assertEquals(0, asrs.count(s -> s.is(Items.GRAVEL)));
+
+        assertTrue(asrs.repair(), "磨完后可修复");
+        assertFalse(asrs.wornOut());
+        assertEquals(0L, asrs.wearSteps());
+        assertEquals(1.0, asrs.wearRemaining(), 1e-9);
+        assertFalse(asrs.repair(), "重复修复返回 false");
+
+        assertTrue(asrs.insert(stack(Items.GRAVEL, 5), false).isEmpty(), "修复后恢复入库");
+        ItemStack extracted = asrs.extract(s -> s.is(Items.SAND), 4, false);
+        assertEquals(4, extracted.getCount(), "修复后恢复出库");
+        assertEquals(6, asrs.count(s -> s.is(Items.SAND)));
+        assertTrue(asrs.relocate(s -> s.is(Items.GRAVEL), 0, 2, 0, 0, false), "修复后恢复移库");
+        assertEquals(Items.GRAVEL, asrs.slot(0, 2, 0, 0).getItem());
+        assertEquals(3L, asrs.wearSteps(), "修复后入库/出库/移库各计 1 次磨损");
+    }
+
+    @Test
+    void multiSlotInsertStopsAtWearCapacityWithoutExceedingOrLosingItems() {
+        Asrs asrs = new Asrs(1, 1, 3, 1);
+        asrs.setWearSteps(Asrs.WEAR_CAPACITY_STEPS - 1);
+        assertFalse(asrs.wornOut());
+
+        ItemStack preview = asrs.insert(stack(Items.IRON_INGOT, 100), true);
+        assertEquals(36, preview.getCount(), "模拟应按剩余 1 次磨损预算只收 1 槽 64 个");
+        assertEquals(Asrs.WEAR_CAPACITY_STEPS - 1, asrs.wearSteps(), "模拟不改变磨损");
+        assertEquals(0L, asrs.totalCount(), "模拟不改变库存");
+
+        ItemStack leftover = asrs.insert(stack(Items.IRON_INGOT, 100), false);
+        assertEquals(36, leftover.getCount(), "剩余 1 次磨损只放 64 个，余 36 个守恒返还");
+        assertEquals(64L, asrs.totalCount());
+        assertEquals(1, asrs.occupied());
+        assertEquals(Asrs.WEAR_CAPACITY_STEPS, asrs.wearSteps(), "磨损精确停在容量上限");
+        assertTrue(asrs.wornOut());
+
+        ItemStack rejected = asrs.insert(leftover, false);
+        assertEquals(36, rejected.getCount(), "磨完后余量不再接收");
+        assertEquals(Asrs.WEAR_CAPACITY_STEPS, asrs.wearSteps());
+    }
 }

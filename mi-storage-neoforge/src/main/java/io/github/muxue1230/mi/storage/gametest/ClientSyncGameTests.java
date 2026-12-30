@@ -4,6 +4,7 @@ import io.github.muxue1230.mi.api.fluid.TemperedFluid;
 import io.github.muxue1230.mi.api.unit.Temperature;
 import io.github.muxue1230.mi.api.unit.Units;
 import io.github.muxue1230.mi.storage.data.PalletRegistry;
+import io.github.muxue1230.mi.storage.logic.Asrs;
 import io.github.muxue1230.mi.storage.logic.SphereGeometry;
 import io.github.muxue1230.mi.storage.logic.SphereTank;
 import io.github.muxue1230.mi.storage.neoforge.MiStorageBlockEntities;
@@ -56,11 +57,13 @@ public final class ClientSyncGameTests {
         helper.assertFalse(diskTag.contains("DisplayItem"), name + " 磁盘存档不应含 DisplayItem");
         helper.assertFalse(diskTag.contains("DisplayFill"), name + " 磁盘存档不应含 DisplayFill");
         helper.assertFalse(diskTag.contains("DisplayFluid"), name + " 磁盘存档不应含 DisplayFluid");
+        helper.assertFalse(diskTag.contains("DisplayCooling"), name + " 磁盘存档不应含 DisplayCooling");
         helper.assertFalse(diskTag.contains("DisplayFormed"), name + " 磁盘存档不应含 DisplayFormed");
         helper.assertFalse(diskTag.contains("DisplayRuptured"), name + " 磁盘存档不应含 DisplayRuptured");
         helper.assertFalse(diskTag.contains("DisplayQueue"), name + " 磁盘存档不应含 DisplayQueue");
         helper.assertFalse(diskTag.contains("DisplayWorn"), name + " 磁盘存档不应含 DisplayWorn");
         helper.assertFalse(diskTag.contains("DisplayStep"), name + " 磁盘存档不应含 DisplayStep");
+        helper.assertFalse(diskTag.contains("DisplayRepairable"), name + " 磁盘存档不应含 DisplayRepairable");
     }
 
     @GameTest(template = TEMPLATE, timeoutTicks = 120)
@@ -326,19 +329,38 @@ public final class ClientSyncGameTests {
             CompoundTag cryoUpdate = cryo.getUpdateTag(registries);
             helper.assertValueEqual(WATER_ID.toString(), cryoUpdate.getString("DisplayFluid"), "Cryo DisplayFluid");
             helper.assertTrue(cryoUpdate.getFloat("DisplayFill") > 0.0F, "Cryo DisplayFill > 0");
+            helper.assertFalse(cryoUpdate.contains("DisplayCooling"), "未保冷时 Cryo updateTag 应省略 DisplayCooling");
             helper.assertFalse(cryoUpdate.contains("tank"), "Cryo updateTag 不应含磁盘字段 tank");
+            helper.assertFalse(cryoUpdate.contains("energy"), "Cryo updateTag 不应含能量字段 energy");
             assertNoDisplayKeys(helper, cryo.saveWithoutMetadata(registries), "CryoTankBlockEntity");
 
             cryo.onDataPacket(null, cryo.getUpdatePacket(), registries);
             helper.assertValueEqual(5000L, cryo.tank().amount(), "onDataPacket 不得擦除低温罐存量");
             helper.assertValueEqual(WATER_ID, cryo.displayFluidId(), "Cryo displayFluidId 已同步");
+            helper.assertFalse(cryo.displayCooling(), "未保冷时 Cryo displayCooling=false");
+
+            // 主动保冷激活后同步 DisplayCooling=true（且不写入磁盘、不把 energy 写入 updateTag）
+            helper.assertValueEqual(200, cryo.receiveEnergy(200, false), "低温罐充入 200 FE");
+            CryoTankBlockEntity.serverTick(level, cryoAbs, level.getBlockState(cryoAbs), cryo);
+            helper.assertTrue(cryo.tank().activeCooling(), "有电且有液 tick 后 activeCooling=true");
+            CompoundTag cryoCoolingUpdate = cryo.getUpdateTag(registries);
+            helper.assertTrue(cryoCoolingUpdate.getBoolean("DisplayCooling"), "Cryo updateTag 应含 DisplayCooling=true");
+            helper.assertFalse(cryoCoolingUpdate.contains("energy"), "Cryo updateTag 不应含 energy");
+            helper.assertFalse(cryoCoolingUpdate.contains("tank"), "Cryo updateTag 不应含 tank");
+            assertNoDisplayKeys(helper, cryo.saveWithoutMetadata(registries), "CryoTankBlockEntity(cooling)");
+
+            cryo.onDataPacket(null, cryo.getUpdatePacket(), registries);
+            helper.assertTrue(cryo.displayCooling(), "Cryo displayCooling 已同步为 true");
+            helper.assertValueEqual(5000L, cryo.tank().amount(), "onDataPacket 不得擦除低温罐存量");
 
             cryo.tank().drain(cryo.tank().amount(), false);
             CompoundTag cryoEmpty = cryo.getUpdateTag(registries);
             helper.assertFalse(cryoEmpty.contains("DisplayFluid"), "清空后 Cryo updateTag 应省略 DisplayFluid");
+            helper.assertFalse(cryoEmpty.contains("DisplayCooling"), "清空后 Cryo updateTag 应省略 DisplayCooling");
             cryo.onDataPacket(null, cryo.getUpdatePacket(), registries);
             helper.assertTrue(cryo.displayFluidId() == null, "清空后 Cryo displayFluidId 复位");
             helper.assertValueEqual(0.0F, cryo.displayFill(), "清空后 Cryo displayFill 复位");
+            helper.assertFalse(cryo.displayCooling(), "清空后 Cryo displayCooling 复位为 false");
 
             // 4. SphereTankBlockEntity（未成型 + 已成型 + 超压损毁 + 修复）
             helper.setBlock(unformedSphereRel, MiStorageBlocks.SPHERE_TANK.get());
@@ -396,6 +418,11 @@ public final class ClientSyncGameTests {
             // 5. AsrsBlockEntity
             helper.setBlock(asrsRel, MiStorageBlocks.ASRS_SINGLE.get());
             asrs = (AsrsBlockEntity) level.getBlockEntity(helper.absolutePos(asrsRel));
+            CompoundTag asrsFreshUpdate = asrs.getUpdateTag(registries);
+            helper.assertFalse(asrsFreshUpdate.contains("DisplayRepairable"),
+                    "无磨损 ASRS updateTag 应省略 DisplayRepairable");
+            helper.assertFalse(asrsFreshUpdate.getBoolean("DisplayWorn"), "无磨损 ASRS DisplayWorn=false");
+
             helper.assertTrue(asrs.insert(new ItemStack(Items.IRON_INGOT, 64), false).isEmpty(), "ASRS 入库 64 铁");
             helper.assertTrue(asrs.queueStore(new ItemStack(Items.COPPER_INGOT, 16)), "ASRS 入队 1 条任务");
 
@@ -403,6 +430,7 @@ public final class ClientSyncGameTests {
             helper.assertTrue(asrsUpdate.getFloat("DisplayFill") > 0.0F, "ASRS DisplayFill > 0");
             helper.assertValueEqual(1, asrsUpdate.getInt("DisplayQueue"), "ASRS DisplayQueue=1");
             helper.assertFalse(asrsUpdate.getBoolean("DisplayWorn"), "ASRS DisplayWorn=false");
+            helper.assertTrue(asrsUpdate.getBoolean("DisplayRepairable"), "有磨损时 ASRS DisplayRepairable=true");
             helper.assertTrue(asrsUpdate.contains("DisplayStep"), "ASRS updateTag 应含 DisplayStep");
             helper.assertFalse(asrsUpdate.contains("slots"), "ASRS updateTag 不应含磁盘字段 slots");
             helper.assertFalse(asrsUpdate.contains("queue"), "ASRS updateTag 不应含磁盘字段 queue");
@@ -416,6 +444,27 @@ public final class ClientSyncGameTests {
             helper.assertTrue(asrs.displayFill() > 0.0F, "ASRS displayFill 已同步");
             helper.assertValueEqual(1, asrs.displayQueue(), "ASRS displayQueue 已同步");
             helper.assertFalse(asrs.displayWorn(), "ASRS displayWorn 已同步");
+            helper.assertTrue(asrs.displayRepairable(), "ASRS displayRepairable 已同步");
+
+            // 磨完态同步 DisplayWorn=true + DisplayRepairable=true；修复后两者均复位
+            asrs.asrs().setWearSteps(Asrs.WEAR_CAPACITY_STEPS);
+            CompoundTag asrsWornUpdate = asrs.getUpdateTag(registries);
+            helper.assertTrue(asrsWornUpdate.getBoolean("DisplayWorn"), "磨完 ASRS DisplayWorn=true");
+            helper.assertTrue(asrsWornUpdate.getBoolean("DisplayRepairable"), "磨完 ASRS DisplayRepairable=true");
+            helper.assertFalse(asrsWornUpdate.contains("wear"), "磨完 ASRS updateTag 不应含 wear");
+            assertNoDisplayKeys(helper, asrs.saveWithoutMetadata(registries), "AsrsBlockEntity(worn)");
+            asrs.onDataPacket(null, asrs.getUpdatePacket(), registries);
+            helper.assertTrue(asrs.displayWorn(), "ASRS displayWorn 已同步为 true");
+            helper.assertTrue(asrs.displayRepairable(), "ASRS displayRepairable 已同步为 true");
+
+            helper.assertTrue(asrs.repair(), "修复 ASRS 磨损");
+            CompoundTag asrsRepairedUpdate = asrs.getUpdateTag(registries);
+            helper.assertFalse(asrsRepairedUpdate.getBoolean("DisplayWorn"), "修复后 ASRS DisplayWorn=false");
+            helper.assertFalse(asrsRepairedUpdate.contains("DisplayRepairable"),
+                    "修复后 ASRS updateTag 应省略 DisplayRepairable");
+            asrs.onDataPacket(null, asrs.getUpdatePacket(), registries);
+            helper.assertFalse(asrs.displayWorn(), "修复后 ASRS displayWorn 复位为 false");
+            helper.assertFalse(asrs.displayRepairable(), "修复后 ASRS displayRepairable 复位为 false");
 
             asrs.cancelQueue();
             asrs.extract(s -> true, 64, false);

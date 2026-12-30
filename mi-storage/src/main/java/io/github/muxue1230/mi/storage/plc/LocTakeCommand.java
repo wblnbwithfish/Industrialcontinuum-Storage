@@ -67,7 +67,7 @@ public final class LocTakeCommand implements PlcCommand {
                 long available;
                 io.github.muxue1230.mi.storage.port.StorageHost host = LocSupport.storageHostAt(level, pos);
                 if (host != null) {
-                    available = host.countItem(item);
+                    available = host.extractableCount(item);
                 } else {
                     ItemStack got = handle.extract(s -> s.is(item), qty, true);
                     available = got == null ? 0L : got.getCount();

@@ -19,9 +19,9 @@ package io.github.muxue1230.mi.storage.logic;
  * <p>数值与 {@code tools/balance.json} 保持一致，由 {@code tools/balance_check.py} 校验。</p>
  */
 public enum BalancePreset {
-    RAW("raw", 54, 81, 108, 200, 64, 1, 0.1D, 0.1D, 16, 0, 0, 500, 1.2D, 1000, 1.0D, 500, 2.0D),
-    BALANCED("balanced", 54, 81, 108, 200, 64, 1, 0.05D, 0.05D, 8, 0, 0, 500, 1.2D, 1000, 1.0D, 500, 1.0D),
-    CUSTOM("custom", 54, 81, 108, 200, 64, 1, 0.05D, 0.05D, 8, 0, 0, 500, 1.2D, 1000, 1.0D, 500, 1.0D);
+    RAW("raw", 54, 81, 108, 200, 64, 1, 0.1D, 0.1D, 16, 0, 0, 500, 1.2D, 1000, 1.0D, 500, 2.0D, 40),
+    BALANCED("balanced", 54, 81, 108, 200, 64, 1, 0.05D, 0.05D, 8, 0, 0, 500, 1.2D, 1000, 1.0D, 500, 1.0D, 40),
+    CUSTOM("custom", 54, 81, 108, 200, 64, 1, 0.05D, 0.05D, 8, 0, 0, 500, 1.2D, 1000, 1.0D, 500, 1.0D, 40);
 
     private final String id;
     private final int crateIronSlots;
@@ -41,6 +41,7 @@ public enum BalancePreset {
     private final double gasHolderPressureBar;
     private final int cryoTankCapacityCubicMeters;
     private final double cryoTankBoilOffPermillePerSecond;
+    private final int cryoTankCoolingFePerTick;
 
     BalancePreset(String id, int crateIronSlots, int crateSteelSlots, int crateStainlessSlots,
                   int siloCapacityCubicMeters, int portsItemsPerTick, int portsPalletsPerTick,
@@ -48,7 +49,8 @@ public enum BalancePreset {
                   int siloHumidityPercent, int yardRainHumidityPercent,
                   int atmTankCapacityCubicMeters, double atmTankMaxPressureBar,
                   int gasHolderCapacityCubicMeters, double gasHolderPressureBar,
-                  int cryoTankCapacityCubicMeters, double cryoTankBoilOffPermillePerSecond) {
+                  int cryoTankCapacityCubicMeters, double cryoTankBoilOffPermillePerSecond,
+                  int cryoTankCoolingFePerTick) {
         this.id = id;
         this.crateIronSlots = crateIronSlots;
         this.crateSteelSlots = crateSteelSlots;
@@ -67,6 +69,7 @@ public enum BalancePreset {
         this.gasHolderPressureBar = gasHolderPressureBar;
         this.cryoTankCapacityCubicMeters = cryoTankCapacityCubicMeters;
         this.cryoTankBoilOffPermillePerSecond = cryoTankBoilOffPermillePerSecond;
+        this.cryoTankCoolingFePerTick = cryoTankCoolingFePerTick;
     }
 
     public String id() {
@@ -144,6 +147,10 @@ public enum BalancePreset {
 
     public double cryoTankBoilOffPermillePerSecond() {
         return cryoTankBoilOffPermillePerSecond;
+    }
+
+    public int cryoTankCoolingFePerTick() {
+        return cryoTankCoolingFePerTick;
     }
 
     /** 按配置字符串解析；未知值回退到 fallback。 */

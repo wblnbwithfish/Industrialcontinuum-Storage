@@ -37,6 +37,7 @@ public class CryoTankBlockEntity extends BlockEntity implements FluidEndpoint, C
     private static final String TAG_LABEL = "label";
     private static final String TAG_DISPLAY_FLUID = "DisplayFluid";
     private static final String TAG_DISPLAY_FILL = "DisplayFill";
+    private static final String TAG_DISPLAY_COOLING = "DisplayCooling";
 
     private final CryoTank tank;
     private String label = "";
@@ -46,15 +47,18 @@ public class CryoTankBlockEntity extends BlockEntity implements FluidEndpoint, C
     @Nullable
     private ResourceLocation displayFluidId;
     private float displayFill;
+    private boolean displayCooling;
 
-    /** 服务端节流缓存：仅当清空、流体变化或 1% 液位桶变化时才同步客户端。 */
+    /** 服务端节流缓存：仅当清空、流体变化、主动保冷状态变化或 1% 液位桶变化时才同步客户端。 */
     private Fluid lastSyncedFluid = Fluids.EMPTY;
     private int lastSyncedFillBucket = -1;
+    private boolean lastSyncedCooling;
 
     public CryoTankBlockEntity(BlockPos pos, BlockState state) {
         super(MiStorageBlockEntities.CRYO_TANK.get(), pos, state);
         long capacity = CryoTank.capacityOf(MiStorageConfig.cryoTankCapacityCubicMeters());
-        this.tank = new CryoTank(capacity, MiStorageConfig.cryoTankBoilOffPermillePerSecond());
+        this.tank = new CryoTank(capacity, MiStorageConfig.cryoTankBoilOffPermillePerSecond(),
+                CryoTank.DEFAULT_ENERGY_CAPACITY, MiStorageConfig.cryoTankCoolingFePerTick());
     }
 
     public CryoTank tank() {
@@ -70,6 +74,10 @@ public class CryoTankBlockEntity extends BlockEntity implements FluidEndpoint, C
         return displayFill;
     }
 
+    public boolean displayCooling() {
+        return displayCooling;
+    }
+
     private float currentFill() {
         return tank.capacity() <= 0 ? 0.0F
                 : Math.min(1.0F, Math.max(0.0F, tank.amount() / (float) tank.capacity()));
@@ -78,14 +86,17 @@ public class CryoTankBlockEntity extends BlockEntity implements FluidEndpoint, C
     private void snapshotSyncedState() {
         lastSyncedFluid = tank.isEmpty() ? Fluids.EMPTY : tank.stored().fluid();
         lastSyncedFillBucket = tank.isEmpty() ? -1 : Math.round(currentFill() * 100.0F);
+        lastSyncedCooling = tank.activeCooling();
     }
 
     private void syncIfDisplayChanged() {
         Fluid currentFluid = tank.isEmpty() ? Fluids.EMPTY : tank.stored().fluid();
         int bucket = tank.isEmpty() ? -1 : Math.round(currentFill() * 100.0F);
-        if (currentFluid != lastSyncedFluid || bucket != lastSyncedFillBucket) {
+        boolean cooling = tank.activeCooling();
+        if (currentFluid != lastSyncedFluid || bucket != lastSyncedFillBucket || cooling != lastSyncedCooling) {
             lastSyncedFluid = currentFluid;
             lastSyncedFillBucket = bucket;
+            lastSyncedCooling = cooling;
             if (level != null && !level.isClientSide) {
                 level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 3);
             }
@@ -112,9 +123,22 @@ public class CryoTankBlockEntity extends BlockEntity implements FluidEndpoint, C
         return true;
     }
 
-    /** 服务端每 tick 驱动蒸发损耗。 */
+    /** 接收 FE 能量用于主动保冷；真实接收时标记存档变化并在状态变化时同步客户端。 */
+    public int receiveEnergy(int maxReceive, boolean simulate) {
+        int accepted = tank.receiveEnergy(maxReceive, simulate);
+        if (!simulate && accepted > 0) {
+            setChanged();
+            syncIfDisplayChanged();
+        }
+        return accepted;
+    }
+
+    /** 服务端每 tick 驱动保冷与蒸发损耗。 */
     public static void serverTick(Level level, BlockPos pos, BlockState state, CryoTankBlockEntity be) {
-        if (be.tank.tick() > 0) {
+        int energyBefore = be.tank.energyStored();
+        boolean coolingBefore = be.tank.activeCooling();
+        long boiled = be.tank.tick();
+        if (boiled > 0 || be.tank.energyStored() != energyBefore || be.tank.activeCooling() != coolingBefore) {
             be.setChanged();
             be.syncIfDisplayChanged();
         }
@@ -181,6 +205,12 @@ public class CryoTankBlockEntity extends BlockEntity implements FluidEndpoint, C
                 return tank.overflowed();
             case "BOIL_RATE":
                 return tank.boilOffPermillePerSecond();
+            case "ENERGY":
+                return tank.energyStored();
+            case "ENERGY_CAPACITY":
+                return tank.energyCapacity();
+            case "ACTIVE_COOLING":
+                return tank.activeCooling() ? 1.0 : 0.0;
             default:
                 return 0.0;
         }
@@ -195,6 +225,9 @@ public class CryoTankBlockEntity extends BlockEntity implements FluidEndpoint, C
         sink.put("boil_rate", tank.boilOffPermillePerSecond());
         sink.put("boiled_off", tank.boiledOff());
         sink.put("overflowed", tank.overflowed());
+        sink.put("energy", tank.energyStored());
+        sink.put("energy_capacity", tank.energyCapacity());
+        sink.put("active_cooling", tank.activeCooling());
     }
 
     // ---------------- 存读档 ----------------
@@ -246,6 +279,9 @@ public class CryoTankBlockEntity extends BlockEntity implements FluidEndpoint, C
             tag.putString(TAG_DISPLAY_FLUID, BuiltInRegistries.FLUID.getKey(stored.fluid()).toString());
         }
         tag.putFloat(TAG_DISPLAY_FILL, currentFill());
+        if (tank.activeCooling()) {
+            tag.putBoolean(TAG_DISPLAY_COOLING, true);
+        }
         return tag;
     }
 
@@ -257,5 +293,6 @@ public class CryoTankBlockEntity extends BlockEntity implements FluidEndpoint, C
         displayFill = tag.contains(TAG_DISPLAY_FILL)
                 ? Math.min(1.0F, Math.max(0.0F, tag.getFloat(TAG_DISPLAY_FILL)))
                 : 0.0F;
+        displayCooling = tag.getBoolean(TAG_DISPLAY_COOLING);
     }
 }

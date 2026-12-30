@@ -35,6 +35,7 @@ public class TankGaugeRenderer<T extends BlockEntity> implements BlockEntityRend
         boolean showStatusLed = false;
         boolean formed = true;
         boolean ruptured = false;
+        int statusLedColor = 0xFF475569;
         int defaultColor = 0xFF3B82F6;
 
         if (be instanceof AtmTankBlockEntity atm) {
@@ -48,6 +49,8 @@ public class TankGaugeRenderer<T extends BlockEntity> implements BlockEntityRend
         } else if (be instanceof CryoTankBlockEntity cryo) {
             fluidId = cryo.displayFluidId();
             fill = cryo.displayFill();
+            showStatusLed = true;
+            statusLedColor = cryo.displayCooling() ? 0xFF22D3EE : (fill > 0.0F ? 0xFFF59E0B : 0xFF475569);
             defaultColor = 0xFF38BDF8;
         } else if (be instanceof SphereTankBlockEntity sphere) {
             fluidId = sphere.displayFluidId();
@@ -55,6 +58,7 @@ public class TankGaugeRenderer<T extends BlockEntity> implements BlockEntityRend
             showStatusLed = true;
             formed = sphere.displayFormed();
             ruptured = sphere.displayRuptured();
+            statusLedColor = ruptured ? 0xFFEF4444 : (formed ? 0xFF22C55E : 0xFFF59E0B);
             defaultColor = 0xFF22C55E;
         }
 
@@ -66,10 +70,10 @@ public class TankGaugeRenderer<T extends BlockEntity> implements BlockEntityRend
         float fillTop = clampedFill > 0.0F ? 0.17F + Math.max(0.03F, 0.66F * clampedFill) : 0.17F;
 
         // 北(-Z)、南(+Z)、西(-X)、东(+X) 四面工业视镜框与液柱
-        drawSightGlassNorth(vc, pose, clampedFill, fillTop, liquidColor, showStatusLed, formed, ruptured);
-        drawSightGlassSouth(vc, pose, clampedFill, fillTop, liquidColor, showStatusLed, formed, ruptured);
-        drawSightGlassWest(vc, pose, clampedFill, fillTop, liquidColor, showStatusLed, formed, ruptured);
-        drawSightGlassEast(vc, pose, clampedFill, fillTop, liquidColor, showStatusLed, formed, ruptured);
+        drawSightGlassNorth(vc, pose, clampedFill, fillTop, liquidColor, showStatusLed, statusLedColor);
+        drawSightGlassSouth(vc, pose, clampedFill, fillTop, liquidColor, showStatusLed, statusLedColor);
+        drawSightGlassWest(vc, pose, clampedFill, fillTop, liquidColor, showStatusLed, statusLedColor);
+        drawSightGlassEast(vc, pose, clampedFill, fillTop, liquidColor, showStatusLed, statusLedColor);
     }
 
     private static int resolveColor(@Nullable ResourceLocation fluidId, boolean ruptured, boolean formed,
@@ -108,7 +112,7 @@ public class TankGaugeRenderer<T extends BlockEntity> implements BlockEntityRend
 
     private static void drawSightGlassNorth(VertexConsumer vc, PoseStack.Pose pose,
                                             float fill, float fillTop, int color,
-                                            boolean showStatusLed, boolean formed, boolean ruptured) {
+                                            boolean showStatusLed, int statusLedColor) {
         float zBg = -0.003F;
         float zFg = -0.005F;
         quadNorth(vc, pose, 0.40F, 0.15F, 0.60F, 0.85F, zBg, 0xFF14181F);
@@ -116,14 +120,13 @@ public class TankGaugeRenderer<T extends BlockEntity> implements BlockEntityRend
             quadNorth(vc, pose, 0.43F, 0.17F, 0.57F, fillTop, zFg, color);
         }
         if (showStatusLed) {
-            int led = ruptured ? 0xFFEF4444 : (formed ? 0xFF22C55E : 0xFFF59E0B);
-            quadNorth(vc, pose, 0.42F, 0.88F, 0.58F, 0.94F, zFg, led);
+            quadNorth(vc, pose, 0.42F, 0.88F, 0.58F, 0.94F, zFg, statusLedColor);
         }
     }
 
     private static void drawSightGlassSouth(VertexConsumer vc, PoseStack.Pose pose,
                                             float fill, float fillTop, int color,
-                                            boolean showStatusLed, boolean formed, boolean ruptured) {
+                                            boolean showStatusLed, int statusLedColor) {
         float zBg = 1.003F;
         float zFg = 1.005F;
         quadSouth(vc, pose, 0.40F, 0.15F, 0.60F, 0.85F, zBg, 0xFF14181F);
@@ -131,14 +134,13 @@ public class TankGaugeRenderer<T extends BlockEntity> implements BlockEntityRend
             quadSouth(vc, pose, 0.43F, 0.17F, 0.57F, fillTop, zFg, color);
         }
         if (showStatusLed) {
-            int led = ruptured ? 0xFFEF4444 : (formed ? 0xFF22C55E : 0xFFF59E0B);
-            quadSouth(vc, pose, 0.42F, 0.88F, 0.58F, 0.94F, zFg, led);
+            quadSouth(vc, pose, 0.42F, 0.88F, 0.58F, 0.94F, zFg, statusLedColor);
         }
     }
 
     private static void drawSightGlassWest(VertexConsumer vc, PoseStack.Pose pose,
                                            float fill, float fillTop, int color,
-                                           boolean showStatusLed, boolean formed, boolean ruptured) {
+                                           boolean showStatusLed, int statusLedColor) {
         float xBg = -0.003F;
         float xFg = -0.005F;
         quadWest(vc, pose, xBg, 0.15F, 0.40F, 0.85F, 0.60F, 0xFF14181F);
@@ -146,14 +148,13 @@ public class TankGaugeRenderer<T extends BlockEntity> implements BlockEntityRend
             quadWest(vc, pose, xFg, 0.17F, 0.43F, fillTop, 0.57F, color);
         }
         if (showStatusLed) {
-            int led = ruptured ? 0xFFEF4444 : (formed ? 0xFF22C55E : 0xFFF59E0B);
-            quadWest(vc, pose, xFg, 0.88F, 0.42F, 0.94F, 0.58F, led);
+            quadWest(vc, pose, xFg, 0.88F, 0.42F, 0.94F, 0.58F, statusLedColor);
         }
     }
 
     private static void drawSightGlassEast(VertexConsumer vc, PoseStack.Pose pose,
                                            float fill, float fillTop, int color,
-                                           boolean showStatusLed, boolean formed, boolean ruptured) {
+                                           boolean showStatusLed, int statusLedColor) {
         float xBg = 1.003F;
         float xFg = 1.005F;
         quadEast(vc, pose, xBg, 0.15F, 0.40F, 0.85F, 0.60F, 0xFF14181F);
@@ -161,8 +162,7 @@ public class TankGaugeRenderer<T extends BlockEntity> implements BlockEntityRend
             quadEast(vc, pose, xFg, 0.17F, 0.43F, fillTop, 0.57F, color);
         }
         if (showStatusLed) {
-            int led = ruptured ? 0xFFEF4444 : (formed ? 0xFF22C55E : 0xFFF59E0B);
-            quadEast(vc, pose, xFg, 0.88F, 0.42F, 0.94F, 0.58F, led);
+            quadEast(vc, pose, xFg, 0.88F, 0.42F, 0.94F, 0.58F, statusLedColor);
         }
     }
 

@@ -5,11 +5,14 @@ import io.github.muxue1230.mi.storage.logic.Asrs;
 import io.github.muxue1230.mi.storage.neoforge.ManualIO;
 import io.github.muxue1230.mi.storage.neoforge.MiStorageBlockEntities;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.BaseEntityBlock;
@@ -59,12 +62,31 @@ public class AsrsBlock extends BaseEntityBlock {
         return new AsrsBlockEntity(pos, state);
     }
 
-    /** 人工取放：手持整托右键入库；空手右键出库一托到背包。 */
+    /** 人工取放与维护：手持 Core 扳手（{@code mi:wrench}）修复磨损；手持其余物品右键入库；空手右键出库一托到背包。 */
     @Override
     protected ItemInteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos,
                                               Player player, InteractionHand hand, BlockHitResult hit) {
+        if (isRepairTool(stack) && level.getBlockEntity(pos) instanceof AsrsBlockEntity asrs) {
+            boolean repairable = level.isClientSide ? asrs.displayRepairable() : asrs.asrs().wearSteps() > 0L;
+            if (repairable) {
+                if (!level.isClientSide) {
+                    asrs.repair();
+                }
+                return ItemInteractionResult.sidedSuccess(level.isClientSide);
+            }
+            return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+        }
         return ManualIO.insertHeld(level, player, hand,
                 level.getBlockEntity(pos) instanceof AsrsBlockEntity asrs ? asrs : null);
+    }
+
+    /** Core 的扳手物品（{@code mi:wrench}）；Core 未提供时视为没有修复工具。 */
+    private static boolean isRepairTool(ItemStack stack) {
+        if (stack.isEmpty()) {
+            return false;
+        }
+        Item wrench = BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("mi", "wrench"));
+        return wrench != null && stack.is(wrench);
     }
 
     @Override

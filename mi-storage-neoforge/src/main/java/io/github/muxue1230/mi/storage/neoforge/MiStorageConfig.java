@@ -56,6 +56,9 @@ public final class MiStorageConfig {
     /** 低温储罐蒸发损耗率（‰/秒），默认 1.0；每 tick 按存量比例蒸发。 */
     public static final ModConfigSpec.DoubleValue CRYO_TANK_BOIL_OFF_PERMILLE_PER_SECOND;
 
+    /** 低温储罐主动保冷耗能（FE/tick），默认 40；0 关闭主动保冷。 */
+    public static final ModConfigSpec.IntValue CRYO_TANK_COOLING_FE_PER_TICK;
+
     /** 数值三档预设：raw（原始）/ balanced（MI 平衡，默认）/ custom（自定义，读下列独立键）。 */
     public static final ModConfigSpec.ConfigValue<String> BALANCE_PRESET;
 
@@ -143,6 +146,9 @@ public final class MiStorageConfig {
         CRYO_TANK_BOIL_OFF_PERMILLE_PER_SECOND = builder
                 .comment("低温储罐蒸发损耗率（‰/秒），默认 1.0；每 tick 按存量比例蒸发，存量计入 BOILED_OFF")
                 .defineInRange("boilOffPermillePerSecond", 1.0D, 0.0D, 100.0D);
+        CRYO_TANK_COOLING_FE_PER_TICK = builder
+                .comment("低温储罐主动保冷耗能（FE/tick），默认 40；0 关闭主动保冷")
+                .defineInRange("coolingFePerTick", 40, 0, 10000);
         builder.pop();
         SPEC = builder.build();
     }
@@ -267,6 +273,13 @@ public final class MiStorageConfig {
         return preset.usesCustomConfig()
                 ? customDouble(CRYO_TANK_BOIL_OFF_PERMILLE_PER_SECOND, preset.cryoTankBoilOffPermillePerSecond())
                 : preset.cryoTankBoilOffPermillePerSecond();
+    }
+
+    public static int cryoTankCoolingFePerTick() {
+        BalancePreset preset = balancePreset();
+        return preset.usesCustomConfig()
+                ? customInt(CRYO_TANK_COOLING_FE_PER_TICK, preset.cryoTankCoolingFePerTick())
+                : preset.cryoTankCoolingFePerTick();
     }
 
     public static int crateIronSlots() {

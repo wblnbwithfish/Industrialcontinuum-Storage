@@ -4,7 +4,9 @@ import io.github.muxue1230.mi.api.MiApi;
 import io.github.muxue1230.mi.api.plc.PlcApi;
 import io.github.muxue1230.mi.api.plc.PlcCommand;
 import io.github.muxue1230.mi.api.storage.StorageEvent;
+import io.github.muxue1230.mi.storage.logic.Asrs;
 import io.github.muxue1230.mi.storage.neoforge.MiStorageBlocks;
+import io.github.muxue1230.mi.storage.neoforge.asrs.AsrsBlockEntity;
 import io.github.muxue1230.mi.storage.neoforge.rack.RackControllerBlockEntity;
 import io.github.muxue1230.mi.storage.plc.LocPutCommand;
 import io.github.muxue1230.mi.storage.plc.LocTakeCommand;
@@ -268,6 +270,74 @@ public final class LocWriteCommandGameTests {
             host.storage().drain();
         } finally {
             MiApi.storage().removeListener(listener);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 120)
+    public void loc_take_worn_asrs_simulate_matches_execute(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos asrsRel = new BlockPos(2, 1, 2);
+        helper.setBlock(asrsRel, MiStorageBlocks.ASRS_SINGLE.get());
+        BlockPos asrsAbs = helper.absolutePos(asrsRel);
+        helper.assertTrue(level.getBlockEntity(asrsAbs) instanceof AsrsBlockEntity, "AS/RS 方块实体应存在");
+        AsrsBlockEntity be = (AsrsBlockEntity) level.getBlockEntity(asrsAbs);
+
+        try {
+            helper.assertTrue(be.insert(new ItemStack(Items.IRON_INGOT, 32), false).isEmpty(), "入库 32 铁");
+            be.asrs().setWearSteps(Asrs.WEAR_CAPACITY_STEPS);
+            helper.assertTrue(be.asrs().wornOut(), "AS/RS 应处于磨完状态");
+
+            LocTakeCommand take = new LocTakeCommand();
+            LocCommandGameTests.StubPlcContext ctx = new LocCommandGameTests.StubPlcContext(level, asrsAbs);
+
+            // 场景 A：仅库位有货（出库暂存为空）→ SIMULATE=1 与 SIMULATE=0 均返回 0
+            CompoundTag simRackOnly = new CompoundTag();
+            simRackOnly.putString("ITEM", "minecraft:iron_ingot");
+            simRackOnly.putInt("QTY", 10);
+            simRackOnly.putInt("SIMULATE", 1);
+            simRackOnly.putInt("x", asrsAbs.getX());
+            simRackOnly.putInt("y", asrsAbs.getY());
+            simRackOnly.putInt("z", asrsAbs.getZ());
+            CompoundTag out = new CompoundTag();
+            helper.assertValueEqual(PlcCommand.Status.DONE, take.execute(ctx, simRackOnly, out),
+                    "磨完 AS/RS 模拟出库应完成");
+            helper.assertValueEqual(0, out.getInt("ok"), "磨完库位不可取 ok=0");
+            helper.assertValueEqual(0, out.getInt("taken"), "磨完库位模拟 taken=0");
+            helper.assertValueEqual(10, out.getInt("leftover"), "磨完库位模拟 leftover=10");
+
+            CompoundTag execRackOnly = simRackOnly.copy();
+            execRackOnly.putInt("SIMULATE", 0);
+            out = new CompoundTag();
+            helper.assertValueEqual(PlcCommand.Status.DONE, take.execute(ctx, execRackOnly, out),
+                    "磨完 AS/RS 真实出库应完成");
+            helper.assertValueEqual(0, out.getInt("ok"), "磨完库位真实不可取 ok=0");
+            helper.assertValueEqual(0, out.getInt("taken"), "磨完库位真实 taken=0");
+            helper.assertValueEqual(10, out.getInt("leftover"), "磨完库位真实 leftover=10");
+            helper.assertValueEqual(32L, be.countItem(Items.IRON_INGOT), "库位 32 铁未动");
+
+            // 场景 B：出库暂存有 5 铁 → SIMULATE=1 与 SIMULATE=0 均只取暂存的 5 铁
+            be.asrs().restoreOutput(new ItemStack(Items.IRON_INGOT, 5));
+            out = new CompoundTag();
+            helper.assertValueEqual(PlcCommand.Status.DONE, take.execute(ctx, simRackOnly, out),
+                    "含暂存磨完模拟出库应完成");
+            helper.assertValueEqual(0, out.getInt("ok"), "仅暂存 5 < 10 时 ok=0");
+            helper.assertValueEqual(5, out.getInt("taken"), "模拟只报暂存 5");
+            helper.assertValueEqual(5, out.getInt("leftover"), "模拟余量 5");
+            helper.assertValueEqual(5, be.asrs().output().getCount(), "模拟不改暂存");
+
+            out = new CompoundTag();
+            helper.assertValueEqual(PlcCommand.Status.DONE, take.execute(ctx, execRackOnly, out),
+                    "含暂存磨完真实出库应完成");
+            helper.assertValueEqual(0, out.getInt("ok"), "仅取暂存 5 < 10 时 ok=0");
+            helper.assertValueEqual(5, out.getInt("taken"), "真实只取出暂存 5");
+            helper.assertValueEqual(5, out.getInt("leftover"), "真实余量 5");
+            helper.assertTrue(be.asrs().outputEmpty(), "暂存已取空");
+            helper.assertValueEqual(32L, be.countItem(Items.IRON_INGOT), "库位 32 铁仍未动");
+        } finally {
+            be.cancelQueue();
+            be.asrs().clear();
+            helper.setBlock(asrsRel, Blocks.AIR.defaultBlockState());
         }
         helper.succeed();
     }
