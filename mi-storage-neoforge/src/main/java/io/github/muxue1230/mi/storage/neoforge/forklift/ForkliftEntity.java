@@ -3,12 +3,13 @@ package io.github.muxue1230.mi.storage.neoforge.forklift;
 import io.github.muxue1230.mi.api.port.ItemEndpoint;
 import io.github.muxue1230.mi.storage.data.PalletRecord;
 import io.github.muxue1230.mi.storage.data.PalletRegistry;
-import io.github.muxue1230.mi.storage.neoforge.MiStorageEntities;
-import io.github.muxue1230.mi.storage.neoforge.MiStorageBlockEntities;
 import io.github.muxue1230.mi.storage.neoforge.pallet.PalletItem;
+import io.github.muxue1230.mi.storage.port.MultiblockRackLookup;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
@@ -18,6 +19,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -46,6 +48,13 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
 
     private static final String TAG_UNIT = "unit";
 
+    private static final EntityDataAccessor<ItemStack> DATA_CARGO =
+            SynchedEntityData.defineId(ForkliftEntity.class, EntityDataSerializers.ITEM_STACK);
+    private static final EntityDataAccessor<ItemStack> DATA_CARGO_ITEM =
+            SynchedEntityData.defineId(ForkliftEntity.class, EntityDataSerializers.ITEM_STACK);
+    private static final EntityDataAccessor<Float> DATA_CARGO_FILL =
+            SynchedEntityData.defineId(ForkliftEntity.class, EntityDataSerializers.FLOAT);
+
     @Nullable
     private ItemStack unit;
 
@@ -57,7 +66,9 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
 
     @Override
     protected void defineSynchedData(SynchedEntityData.Builder builder) {
-        // 无同步字段：载的整托只在服务端用
+        builder.define(DATA_CARGO, ItemStack.EMPTY);
+        builder.define(DATA_CARGO_ITEM, ItemStack.EMPTY);
+        builder.define(DATA_CARGO_FILL, 0.0F);
     }
 
     // ---------------- 载货 ----------------
@@ -71,6 +82,40 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
         return unit == null;
     }
 
+    public ItemStack clientCargo() {
+        ItemStack cargo = entityData.get(DATA_CARGO);
+        return cargo == null ? ItemStack.EMPTY : cargo;
+    }
+
+    public ItemStack clientCargoItem() {
+        ItemStack item = entityData.get(DATA_CARGO_ITEM);
+        return item == null ? ItemStack.EMPTY : item;
+    }
+
+    public float clientCargoFill() {
+        Float fill = entityData.get(DATA_CARGO_FILL);
+        return fill == null ? 0.0F : Math.min(1.0F, Math.max(0.0F, fill));
+    }
+
+    private void syncCargo() {
+        ItemStack cargo = unit == null || unit.isEmpty() ? ItemStack.EMPTY : unit.copy();
+        entityData.set(DATA_CARGO, cargo);
+        ItemStack itemIcon = ItemStack.EMPTY;
+        float fill = 0.0F;
+        if (!cargo.isEmpty() && level() instanceof ServerLevel sl) {
+            UUID palletId = PalletItem.palletId(cargo);
+            PalletRecord record = palletId == null ? null : PalletRegistry.get(sl).get(palletId);
+            if (record != null && record.count() > 0 && record.item() != null && record.item() != Items.AIR) {
+                itemIcon = new ItemStack(record.item(), 1);
+                int cap = Math.max(1, record.effectiveCapacityStacks()
+                        * Math.max(1, new ItemStack(record.item()).getMaxStackSize()));
+                fill = Math.min(1.0F, Math.max(0.0F, record.count() / (float) cap));
+            }
+        }
+        entityData.set(DATA_CARGO_ITEM, itemIcon);
+        entityData.set(DATA_CARGO_FILL, fill);
+    }
+
     // ---------------- ItemEndpoint ----------------
 
     @Override
@@ -80,6 +125,7 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
         }
         if (!simulate) {
             unit = stack.copyWithCount(1);
+            syncCargo();
         }
         ItemStack leftover = stack.copy();
         leftover.shrink(1);
@@ -94,6 +140,7 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
         ItemStack out = unit.copy();
         if (!simulate) {
             unit = null;
+            syncCargo();
         }
         return out;
     }
@@ -126,6 +173,24 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
                 PalletRecord taken = host.extractPallet(loc);
                 if (taken != null) {
                     unit = PalletItem.withPallet(taken);
+                    syncCargo();
+                    return true;
+                }
+            }
+            return false;
+        }
+        var mbHost = MultiblockRackLookup.hostAt(level, pos);
+        if (mbHost != null && mbHost.storage() != null) {
+            var rack = mbHost.storage();
+            for (int loc = 0; loc < rack.slots(); loc++) {
+                UUID id = rack.index().get(loc);
+                if (id == null) {
+                    continue;
+                }
+                PalletRecord taken = MultiblockRackLookup.extractPallet(level, pos, loc);
+                if (taken != null) {
+                    unit = PalletItem.withPallet(taken);
+                    syncCargo();
                     return true;
                 }
             }
@@ -143,6 +208,7 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
             pallet.markDropped();
             level.removeBlock(pos, false);
             unit = id == null ? new ItemStack(container) : PalletItem.withPallet(container, id);
+            syncCargo();
             return true;
         }
         if (be instanceof io.github.muxue1230.mi.storage.neoforge.palletmachine.PalletMachineBlockEntity machine) {
@@ -154,6 +220,7 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
             machine.setItem(io.github.muxue1230.mi.storage.neoforge.palletmachine.PalletMachineBlockEntity.PALLET_SLOT,
                     ItemStack.EMPTY);
             unit = pallet.copyWithCount(1);
+            syncCargo();
             return true;
         }
         if (be instanceof ItemEndpoint endpoint) {
@@ -162,6 +229,7 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
                 return false;
             }
             unit = got.copyWithCount(1);
+            syncCargo();
             return true;
         }
         return false;
@@ -194,6 +262,7 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
                 }
             }
             unit = null;
+            syncCargo();
             return true;
         }
         if (be instanceof io.github.muxue1230.mi.storage.neoforge.rack.RackControllerBlockEntity host) {
@@ -214,6 +283,29 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
                 return false; // 架满：拒绝，单元留在叉车上
             }
             unit = null;
+            syncCargo();
+            return true;
+        }
+        var mbHost = MultiblockRackLookup.hostAt(level, pos);
+        if (mbHost != null) {
+            UUID id = PalletItem.palletId(unit);
+            if (id == null) {
+                return false;
+            }
+            PalletRecord record = PalletRegistry.get(level).get(id);
+            if (record == null) {
+                return false;
+            }
+            if (record.container() == null && unit.getItem() instanceof PalletItem palletItem) {
+                record = new PalletRecord(record.id(), record.item(), record.count(), record.label(), record.batch(),
+                        palletItem, palletItem.capacityStacks());
+                PalletRegistry.get(level).update(id, record);
+            }
+            if (MultiblockRackLookup.insertPallet(level, pos, record) < 0) {
+                return false;
+            }
+            unit = null;
+            syncCargo();
             return true;
         }
         if (be instanceof io.github.muxue1230.mi.storage.neoforge.palletmachine.PalletMachineBlockEntity machine) {
@@ -224,6 +316,7 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
             }
             machine.setItem(slot, unit.copyWithCount(1));
             unit = null;
+            syncCargo();
             return true;
         }
         if (be instanceof ItemEndpoint endpoint) {
@@ -231,6 +324,7 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
                 return false; // 对方满了
             }
             unit = null;
+            syncCargo();
             return true;
         }
         return false;
@@ -243,6 +337,7 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
         }
         var stack = unit.copy();
         unit = null;
+        syncCargo();
         var item = new net.minecraft.world.entity.item.ItemEntity(
                 serverLevel, getX(), getY() + 0.5D, getZ(), stack);
         serverLevel.addFreshEntity(item);
@@ -380,5 +475,6 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
         if (unit != null && unit.isEmpty()) {
             unit = null;
         }
+        syncCargo();
     }
 }

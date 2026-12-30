@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "PRP",
+    "FMF",
+    "PSP"
+  ],
+  "key": {
+    "P": {
+      "tag": "c:plates/steel"
+    },
+    "R": {
+      "item": "mi:pressure_sensor"
+    },
+    "F": {
+      "item": "mi:steel_fluid_pipe"
+    },
+    "M": {
+      "item": "mi:machine_casing"
+    },
+    "S": {
+      "item": "mi:synthetic_rubber"
+    }
+  },
+  "result": {
+    "id": "mi_storage:gas_holder",
+    "count": 1
+  }
+}

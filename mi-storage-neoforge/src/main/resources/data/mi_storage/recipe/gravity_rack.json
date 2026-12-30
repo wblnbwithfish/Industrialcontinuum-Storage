@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "BLB",
+    "RFR",
+    "BLB"
+  ],
+  "key": {
+    "B": {
+      "item": "mi_storage:rack_bay"
+    },
+    "L": {
+      "item": "mi_storage:roller"
+    },
+    "R": {
+      "tag": "c:rods/steel"
+    },
+    "F": {
+      "item": "mi:steel_frame"
+    }
+  },
+  "result": {
+    "id": "mi_storage:gravity_rack",
+    "count": 1
+  }
+}

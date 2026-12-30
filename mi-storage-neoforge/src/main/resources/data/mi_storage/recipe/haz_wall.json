@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "SRS",
+    "GBG",
+    "SRS"
+  ],
+  "key": {
+    "S": {
+      "tag": "c:plates/stainless_steel"
+    },
+    "R": {
+      "item": "mi:synthetic_rubber"
+    },
+    "G": {
+      "item": "mi:industrial_glass"
+    },
+    "B": {
+      "item": "minecraft:bricks"
+    }
+  },
+  "result": {
+    "id": "mi_storage:haz_wall",
+    "count": 4
+  }
+}

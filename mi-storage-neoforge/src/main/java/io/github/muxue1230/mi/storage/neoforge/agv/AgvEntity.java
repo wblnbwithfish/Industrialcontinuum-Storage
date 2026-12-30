@@ -6,6 +6,8 @@ import io.github.muxue1230.mi.storage.neoforge.MiStorageBlocks;
 import io.github.muxue1230.mi.storage.neoforge.MiStorageEntities;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
@@ -31,6 +33,9 @@ public class AgvEntity extends Entity implements ItemEndpoint {
     /** PLC 派发时搜索最近 AGV 的半径（格）。 */
     public static final double DISPATCH_RADIUS = 32.0D;
 
+    private static final EntityDataAccessor<ItemStack> DATA_CARGO =
+            SynchedEntityData.defineId(AgvEntity.class, EntityDataSerializers.ITEM_STACK);
+
     private final Agv agv = new Agv(0, 0);
     private boolean initialized;
 
@@ -46,7 +51,17 @@ public class AgvEntity extends Entity implements ItemEndpoint {
 
     @Override
     protected void defineSynchedData(SynchedEntityData.Builder builder) {
-        // 无同步字段：路线与载货只在服务端
+        builder.define(DATA_CARGO, ItemStack.EMPTY);
+    }
+
+    public ItemStack clientCargo() {
+        ItemStack cargo = entityData.get(DATA_CARGO);
+        return cargo == null ? ItemStack.EMPTY : cargo;
+    }
+
+    private void syncCargo() {
+        ItemStack cargo = agv.cargoEmpty() ? ItemStack.EMPTY : agv.cargo().copy();
+        entityData.set(DATA_CARGO, cargo == null ? ItemStack.EMPTY : cargo);
     }
 
     public Agv agv() {
@@ -109,7 +124,11 @@ public class AgvEntity extends Entity implements ItemEndpoint {
     @Override
     public ItemStack insert(ItemStack stack, boolean simulate) {
         ensureInitialized();
-        return agv.load(stack, simulate);
+        ItemStack remainder = agv.load(stack, simulate);
+        if (!simulate && (stack == null ? 0 : stack.getCount()) != (remainder == null ? 0 : remainder.getCount())) {
+            syncCargo();
+        }
+        return remainder;
     }
 
     @Override
@@ -121,7 +140,11 @@ public class AgvEntity extends Entity implements ItemEndpoint {
         if (filter != null && !filter.test(agv.cargo())) {
             return ItemStack.EMPTY;
         }
-        return agv.unload(maxCount, simulate);
+        ItemStack out = agv.unload(maxCount, simulate);
+        if (!simulate && !out.isEmpty()) {
+            syncCargo();
+        }
+        return out;
     }
 
     @Override
@@ -163,12 +186,14 @@ public class AgvEntity extends Entity implements ItemEndpoint {
                 return net.minecraft.world.InteractionResult.PASS; // 没装进去：行驶中 / 已满 / 异种
             }
             player.setItemInHand(hand, remainder);
+            syncCargo();
             return net.minecraft.world.InteractionResult.CONSUME;
         }
         ItemStack out = agv.unload(Agv.CARGO_CAPACITY, false);
         if (out.isEmpty()) {
             return net.minecraft.world.InteractionResult.PASS;
         }
+        syncCargo();
         if (!player.getInventory().add(out) && !out.isEmpty()) {
             player.drop(out, false);
         }
@@ -193,6 +218,7 @@ public class AgvEntity extends Entity implements ItemEndpoint {
     public void remove(Entity.RemovalReason reason) {
         if (reason.shouldDestroy() && !level().isClientSide && !agv.cargoEmpty()) {
             ItemStack stack = agv.unload(Agv.CARGO_CAPACITY, false);
+            syncCargo();
             if (!stack.isEmpty() && level() instanceof ServerLevel serverLevel) {
                 ItemEntity item = new ItemEntity(serverLevel, getX(), getY() + 0.5D, getZ(), stack);
                 serverLevel.addFreshEntity(item);
@@ -214,5 +240,6 @@ public class AgvEntity extends Entity implements ItemEndpoint {
         }
         initialized = true;
         syncPosition();
+        syncCargo();
     }
 }

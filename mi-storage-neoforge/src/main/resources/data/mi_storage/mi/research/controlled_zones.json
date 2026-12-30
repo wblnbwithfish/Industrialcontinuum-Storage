@@ -1,0 +1,17 @@
+{
+  "field": "zone_control",
+  "icon": "mi_storage:cold_room",
+  "unlocks": [
+    "mi_storage:cold_room",
+    "mi_storage:cold_panel",
+    "mi_storage:hazard_store",
+    "mi_storage:haz_wall"
+  ],
+  "sample": "mi:insulation",
+  "trial": {
+    "mi:insulation": 6,
+    "mi:cooling_coil": 1,
+    "mi:industrial_glass": 2,
+    "minecraft:packed_ice": 4
+  }
+}

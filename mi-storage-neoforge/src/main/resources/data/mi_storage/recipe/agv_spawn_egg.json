@@ -1,0 +1,33 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "ACA",
+    "MFM",
+    "WDW"
+  ],
+  "key": {
+    "A": {
+      "tag": "c:plates/aluminum"
+    },
+    "C": {
+      "item": "mi:advanced_control_board"
+    },
+    "M": {
+      "item": "mi:electric_motor"
+    },
+    "F": {
+      "item": "mi:steel_frame"
+    },
+    "W": {
+      "item": "mi:synthetic_rubber"
+    },
+    "D": {
+      "item": "mi:data_cable"
+    }
+  },
+  "result": {
+    "id": "mi_storage:agv_spawn_egg",
+    "count": 1
+  }
+}

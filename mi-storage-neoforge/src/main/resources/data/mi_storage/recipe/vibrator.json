@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "PMP",
+    "GCG",
+    "PWP"
+  ],
+  "key": {
+    "P": {
+      "tag": "c:plates/iron"
+    },
+    "M": {
+      "item": "mi:electric_motor"
+    },
+    "G": {
+      "tag": "c:gears/steel"
+    },
+    "C": {
+      "item": "mi:lv_cable"
+    },
+    "W": {
+      "item": "minecraft:redstone"
+    }
+  },
+  "result": {
+    "id": "mi_storage:vibrator",
+    "count": 1
+  }
+}

@@ -3,6 +3,7 @@ package io.github.muxue1230.mi.storage.neoforge.tank;
 import com.mojang.serialization.MapCodec;
 import io.github.muxue1230.mi.storage.neoforge.MiStorageBlockEntities;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.BaseEntityBlock;
@@ -12,6 +13,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityTicker;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.BlockHitResult;
 
 /**
  * 常压立式储罐（S2a）：单方块占位设施，容量/额定压力走配置。
@@ -57,6 +59,13 @@ public class AtmTankBlock extends BaseEntityBlock {
                                                                   net.minecraft.world.InteractionHand hand,
                                                                   net.minecraft.world.phys.BlockHitResult hit) {
         return TankBucketInteraction.use(state, level, pos, player, hand, hit);
+    }
+
+    /** 空手右键在 action bar 显示储罐状态（流体、存量、容量、液位、温度、压力）。 */
+    @Override
+    protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos,
+                                               Player player, BlockHitResult hit) {
+        return TankStatusHelper.useWithoutItem(level, pos, player);
     }
 
     @Override

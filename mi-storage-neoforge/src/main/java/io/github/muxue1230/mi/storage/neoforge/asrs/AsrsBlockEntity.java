@@ -18,6 +18,8 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.Connection;
+import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
@@ -46,11 +48,27 @@ public class AsrsBlockEntity extends BlockEntity implements StorageHost, Control
     private static final String TAG_OUTPUT = "output";
     private static final String TAG_DONE = "tasks_done";
     private static final String TAG_FAILED = "tasks_failed";
+    private static final String TAG_DISPLAY_FILL = "DisplayFill";
+    private static final String TAG_DISPLAY_QUEUE = "DisplayQueue";
+    private static final String TAG_DISPLAY_WORN = "DisplayWorn";
+    private static final String TAG_DISPLAY_STEP = "DisplayStep";
 
     private final Asrs asrs;
     private String label = "";
     /** 内容是否已处理，避免 playerWillDestroy 与 onRemove 双掉（或创造模式误掉）。 */
     private boolean contentsDropped;
+
+    /** 仅客户端渲染用的瞬态显示字段（永不写入磁盘存档）。 */
+    private float displayFill;
+    private int displayQueue;
+    private boolean displayWorn;
+    private long displayStep;
+
+    /** 服务端变化检测缓存：仅在四项摘要之一变化时才发包同步。 */
+    private int lastSyncedOccupied = -1;
+    private int lastSyncedQueueSize = -1;
+    private boolean lastSyncedWornOut;
+    private long lastSyncedSteps = -1L;
 
     public AsrsBlockEntity(BlockPos pos, BlockState state) {
         super(MiStorageBlockEntities.ASRS.get(), pos, state);
@@ -60,6 +78,46 @@ public class AsrsBlockEntity extends BlockEntity implements StorageHost, Control
 
     public Asrs asrs() {
         return asrs;
+    }
+
+    public float displayFill() {
+        return displayFill;
+    }
+
+    public int displayQueue() {
+        return displayQueue;
+    }
+
+    public boolean displayWorn() {
+        return displayWorn;
+    }
+
+    public long displayStep() {
+        return displayStep;
+    }
+
+    private void snapshotSyncedState() {
+        lastSyncedOccupied = asrs.occupied();
+        lastSyncedQueueSize = asrs.queueSize();
+        lastSyncedWornOut = asrs.wornOut();
+        lastSyncedSteps = asrs.totalSteps();
+    }
+
+    private void syncIfChanged() {
+        int occ = asrs.occupied();
+        int q = asrs.queueSize();
+        boolean worn = asrs.wornOut();
+        long steps = asrs.totalSteps();
+        if (occ != lastSyncedOccupied || q != lastSyncedQueueSize
+                || worn != lastSyncedWornOut || steps != lastSyncedSteps) {
+            lastSyncedOccupied = occ;
+            lastSyncedQueueSize = q;
+            lastSyncedWornOut = worn;
+            lastSyncedSteps = steps;
+            if (level != null && !level.isClientSide) {
+                level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 3);
+            }
+        }
     }
 
     // ---------------- ItemEndpoint ----------------
@@ -74,6 +132,7 @@ public class AsrsBlockEntity extends BlockEntity implements StorageHost, Control
         if (!simulate && accepted > 0) {
             setChanged();
             fireEvent(StorageEvent.Kind.STORE, stack.copyWithCount(accepted));
+            syncIfChanged();
         }
         return leftover == null ? ItemStack.EMPTY : leftover;
     }
@@ -87,6 +146,7 @@ public class AsrsBlockEntity extends BlockEntity implements StorageHost, Control
             if (!simulate && !out.isEmpty()) {
                 setChanged();
                 fireEvent(StorageEvent.Kind.RETRIEVE, out.copy());
+                syncIfChanged();
             }
             return out;
         }
@@ -94,6 +154,7 @@ public class AsrsBlockEntity extends BlockEntity implements StorageHost, Control
         if (!simulate && !out.isEmpty()) {
             setChanged();
             fireEvent(StorageEvent.Kind.RETRIEVE, out.copy());
+            syncIfChanged();
         }
         return out;
     }
@@ -103,6 +164,7 @@ public class AsrsBlockEntity extends BlockEntity implements StorageHost, Control
         boolean queued = asrs.queueStore(stack);
         if (queued) {
             setChanged();
+            syncIfChanged();
         }
         return queued;
     }
@@ -112,6 +174,7 @@ public class AsrsBlockEntity extends BlockEntity implements StorageHost, Control
         boolean queued = asrs.queueExtract(template, maxCount);
         if (queued) {
             setChanged();
+            syncIfChanged();
         }
         return queued;
     }
@@ -120,6 +183,7 @@ public class AsrsBlockEntity extends BlockEntity implements StorageHost, Control
     public List<ItemStack> cancelQueue() {
         List<ItemStack> held = asrs.cancelQueue();
         setChanged();
+        syncIfChanged();
         return held;
     }
 
@@ -242,6 +306,7 @@ public class AsrsBlockEntity extends BlockEntity implements StorageHost, Control
             for (ItemStack stored : be.asrs.drainPendingStores()) {
                 be.fireEvent(StorageEvent.Kind.STORE, stored);
             }
+            be.syncIfChanged();
         }
     }
 
@@ -309,6 +374,7 @@ public class AsrsBlockEntity extends BlockEntity implements StorageHost, Control
         }
         asrs.clear();
         setChanged();
+        syncIfChanged();
     }
 
     private static void dropOne(Level level, BlockPos pos, ItemStack stack) {
@@ -358,41 +424,92 @@ public class AsrsBlockEntity extends BlockEntity implements StorageHost, Control
     @Override
     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
-        label = tag.getString(TAG_LABEL);
-        ListTag list = tag.getList(TAG_SLOTS, Tag.TAG_COMPOUND);
-        List<ItemStack> stacks = new ArrayList<>();
-        for (int i = 0; i < list.size(); i++) {
-            CompoundTag entry = list.getCompound(i);
-            if (entry.isEmpty()) {
-                stacks.add(ItemStack.EMPTY);
-                continue;
-            }
-            ItemStack stack = ItemStack.parseOptional(registries, entry);
-            stacks.add(stack == null ? ItemStack.EMPTY : stack);
+        if (tag.contains(TAG_LABEL)) {
+            label = tag.getString(TAG_LABEL);
+        } else if (tag.contains(TAG_SLOTS)) {
+            label = "";
         }
-        asrs.restore(stacks);
+        if (tag.contains(TAG_SLOTS, Tag.TAG_LIST)) {
+            ListTag list = tag.getList(TAG_SLOTS, Tag.TAG_COMPOUND);
+            List<ItemStack> stacks = new ArrayList<>();
+            for (int i = 0; i < list.size(); i++) {
+                CompoundTag entry = list.getCompound(i);
+                if (entry.isEmpty()) {
+                    stacks.add(ItemStack.EMPTY);
+                    continue;
+                }
+                ItemStack stack = ItemStack.parseOptional(registries, entry);
+                stacks.add(stack == null ? ItemStack.EMPTY : stack);
+            }
+            asrs.restore(stacks);
+        }
         if (tag.contains(TAG_WEAR)) {
             asrs.setWearSteps(tag.getLong(TAG_WEAR));
         }
-        asrs.clearQueueAndOutput();
-        ListTag queueTag = tag.getList(TAG_QUEUE, Tag.TAG_COMPOUND);
-        List<Asrs.Task> tasks = new ArrayList<>();
-        for (int i = 0; i < queueTag.size(); i++) {
-            CompoundTag entry = queueTag.getCompound(i);
-            ItemStack stack = ItemStack.parseOptional(registries, entry.getCompound("stack"));
-            if (stack == null || stack.isEmpty()) {
-                continue;
+        if (tag.contains(TAG_SLOTS) || tag.contains(TAG_QUEUE) || tag.contains(TAG_OUTPUT)) {
+            asrs.clearQueueAndOutput();
+            if (tag.contains(TAG_QUEUE, Tag.TAG_LIST)) {
+                ListTag queueTag = tag.getList(TAG_QUEUE, Tag.TAG_COMPOUND);
+                List<Asrs.Task> tasks = new ArrayList<>();
+                for (int i = 0; i < queueTag.size(); i++) {
+                    CompoundTag entry = queueTag.getCompound(i);
+                    ItemStack stack = ItemStack.parseOptional(registries, entry.getCompound("stack"));
+                    if (stack == null || stack.isEmpty()) {
+                        continue;
+                    }
+                    Asrs.TaskKind kind = "EXTRACT".equals(entry.getString("kind"))
+                            ? Asrs.TaskKind.EXTRACT : Asrs.TaskKind.STORE;
+                    tasks.add(new Asrs.Task(kind, stack));
+                }
+                asrs.restoreQueue(tasks);
             }
-            Asrs.TaskKind kind = "EXTRACT".equals(entry.getString("kind"))
-                    ? Asrs.TaskKind.EXTRACT : Asrs.TaskKind.STORE;
-            tasks.add(new Asrs.Task(kind, stack));
+            if (tag.contains(TAG_OUTPUT)) {
+                ItemStack loadedOut = ItemStack.parseOptional(registries, tag.getCompound(TAG_OUTPUT));
+                asrs.restoreOutput(loadedOut);
+            }
         }
-        asrs.restoreQueue(tasks);
-        if (tag.contains(TAG_OUTPUT)) {
-            ItemStack loadedOut = ItemStack.parseOptional(registries, tag.getCompound(TAG_OUTPUT));
-            asrs.restoreOutput(loadedOut);
+        if (tag.contains(TAG_DONE) || tag.contains(TAG_FAILED)) {
+            asrs.setTaskCounters(tag.getLong(TAG_DONE), tag.getLong(TAG_FAILED));
         }
-        asrs.setTaskCounters(tag.getLong(TAG_DONE), tag.getLong(TAG_FAILED));
+        snapshotSyncedState();
         syncDirectory();
+    }
+
+    // ---------------- 客户端同步（仅轻量显示摘要，不发库位数组） ----------------
+
+    @Override
+    public ClientboundBlockEntityDataPacket getUpdatePacket() {
+        return ClientboundBlockEntityDataPacket.create(this);
+    }
+
+    @Override
+    public void onDataPacket(Connection net, ClientboundBlockEntityDataPacket pkt,
+                             HolderLookup.Provider lookupProvider) {
+        CompoundTag tag = pkt.getTag();
+        if (tag != null) {
+            handleUpdateTag(tag, lookupProvider);
+        }
+    }
+
+    @Override
+    public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
+        CompoundTag tag = new CompoundTag();
+        float fill = asrs.slots() <= 0 ? 0.0F
+                : Math.min(1.0F, Math.max(0.0F, asrs.occupied() / (float) asrs.slots()));
+        tag.putFloat(TAG_DISPLAY_FILL, fill);
+        tag.putInt(TAG_DISPLAY_QUEUE, asrs.queueSize());
+        tag.putBoolean(TAG_DISPLAY_WORN, asrs.wornOut());
+        tag.putLong(TAG_DISPLAY_STEP, asrs.totalSteps());
+        return tag;
+    }
+
+    @Override
+    public void handleUpdateTag(CompoundTag tag, HolderLookup.Provider lookupProvider) {
+        displayFill = tag.contains(TAG_DISPLAY_FILL)
+                ? Math.min(1.0F, Math.max(0.0F, tag.getFloat(TAG_DISPLAY_FILL)))
+                : 0.0F;
+        displayQueue = Math.max(0, tag.getInt(TAG_DISPLAY_QUEUE));
+        displayWorn = tag.getBoolean(TAG_DISPLAY_WORN);
+        displayStep = Math.max(0L, tag.getLong(TAG_DISPLAY_STEP));
     }
 }

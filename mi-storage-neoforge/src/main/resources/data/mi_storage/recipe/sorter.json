@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "SIS",
+    "CRC",
+    "SDS"
+  ],
+  "key": {
+    "S": {
+      "tag": "c:plates/steel"
+    },
+    "I": {
+      "item": "mi:sorter"
+    },
+    "C": {
+      "item": "mi:fast_conveyor"
+    },
+    "R": {
+      "item": "mi:control_board"
+    },
+    "D": {
+      "item": "mi:data_cable"
+    }
+  },
+  "result": {
+    "id": "mi_storage:sorter",
+    "count": 1
+  }
+}

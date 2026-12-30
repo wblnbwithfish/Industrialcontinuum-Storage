@@ -1,0 +1,36 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "RSP",
+    "MFM",
+    "WGW"
+  ],
+  "key": {
+    "R": {
+      "tag": "c:rods/steel"
+    },
+    "S": {
+      "item": "mi:control_board"
+    },
+    "P": {
+      "item": "mi_storage:pallet"
+    },
+    "M": {
+      "item": "mi:electric_motor"
+    },
+    "F": {
+      "item": "mi:steel_frame"
+    },
+    "W": {
+      "item": "mi:synthetic_rubber"
+    },
+    "G": {
+      "item": "mi:gearbox"
+    }
+  },
+  "result": {
+    "id": "mi_storage:forklift_spawn_egg",
+    "count": 1
+  }
+}

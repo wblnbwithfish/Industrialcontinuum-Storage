@@ -1,0 +1,33 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "SAS",
+    "PMC",
+    "SHS"
+  ],
+  "key": {
+    "S": {
+      "tag": "c:plates/steel"
+    },
+    "A": {
+      "item": "mi:robotic_arm"
+    },
+    "P": {
+      "item": "mi_storage:pallet"
+    },
+    "M": {
+      "item": "mi:machine_casing"
+    },
+    "C": {
+      "item": "mi:conveyor"
+    },
+    "H": {
+      "item": "minecraft:hopper"
+    }
+  },
+  "result": {
+    "id": "mi_storage:depalletizer",
+    "count": 1
+  }
+}

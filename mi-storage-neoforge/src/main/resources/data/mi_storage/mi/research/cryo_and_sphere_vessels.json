@@ -1,0 +1,16 @@
+{
+  "field": "fluid_storage",
+  "icon": "mi_storage:sphere_tank",
+  "unlocks": [
+    "mi_storage:cryo_tank",
+    "mi_storage:sphere_tank",
+    "mi_storage:sphere_shell"
+  ],
+  "sample": "mi:high_pressure_pipe",
+  "trial": {
+    "mi:high_pressure_pipe": 4,
+    "mi:insulated_steel_fluid_pipe": 2,
+    "mi:cooling_coil": 1,
+    "mi:pressure_sensor": 1
+  }
+}

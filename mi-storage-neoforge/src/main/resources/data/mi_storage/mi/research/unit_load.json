@@ -5,6 +5,13 @@
     "mi_storage:pallet",
     "mi_storage:cage",
     "mi_storage:industrial_crate_iron",
-    "mi_storage:industrial_crate_steel"
-  ]
+    "mi_storage:label"
+  ],
+  "sample": "minecraft:chest",
+  "trial": {
+    "minecraft:oak_planks": 8,
+    "minecraft:iron_ingot": 4,
+    "minecraft:paper": 2,
+    "minecraft:leather": 1
+  }
 }

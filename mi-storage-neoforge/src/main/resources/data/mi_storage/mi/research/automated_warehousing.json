@@ -1,0 +1,16 @@
+{
+  "field": "automation",
+  "icon": "mi_storage:asrs_single",
+  "unlocks": [
+    "mi_storage:asrs_single",
+    "mi_storage:asrs_double",
+    "mi_storage:miniload"
+  ],
+  "sample": "mi:advanced_control_board",
+  "trial": {
+    "mi:advanced_control_board": 1,
+    "mi:robotic_arm": 2,
+    "mi:gearbox": 2,
+    "mi:fast_conveyor": 2
+  }
+}

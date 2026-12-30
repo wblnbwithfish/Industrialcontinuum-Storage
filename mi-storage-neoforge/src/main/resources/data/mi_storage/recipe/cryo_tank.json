@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "SCS",
+    "IPI",
+    "SLS"
+  ],
+  "key": {
+    "S": {
+      "tag": "c:plates/stainless_steel"
+    },
+    "C": {
+      "item": "mi:cooling_coil"
+    },
+    "I": {
+      "item": "mi:insulation"
+    },
+    "P": {
+      "item": "mi:insulated_steel_fluid_pipe"
+    },
+    "L": {
+      "item": "mi:level_sensor"
+    }
+  },
+  "result": {
+    "id": "mi_storage:cryo_tank",
+    "count": 1
+  }
+}

@@ -13,11 +13,16 @@ import io.github.muxue1230.mi.storage.neoforge.MiStorageBlocks;
 import io.github.muxue1230.mi.storage.neoforge.tank.TankDropSink;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.Connection;
+import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.Fluids;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Locale;
@@ -32,6 +37,10 @@ import java.util.Objects;
 public class SphereTankBlockEntity extends BlockEntity implements FluidEndpoint, ControlPoint, DataPointProvider {
     private static final String TAG_TANK = "tank";
     private static final String TAG_LABEL = "label";
+    private static final String TAG_DISPLAY_FLUID = "DisplayFluid";
+    private static final String TAG_DISPLAY_FILL = "DisplayFill";
+    private static final String TAG_DISPLAY_FORMED = "DisplayFormed";
+    private static final String TAG_DISPLAY_RUPTURED = "DisplayRuptured";
 
     @Nullable
     private SphereTank tank;
@@ -46,6 +55,13 @@ public class SphereTankBlockEntity extends BlockEntity implements FluidEndpoint,
     private int retryDelay = 10;
     private long nextRetryTick;
     private boolean contentsDropped;
+
+    /** 仅客户端渲染用的瞬态显示字段（永不写入磁盘存档）。 */
+    @Nullable
+    private ResourceLocation displayFluidId;
+    private float displayFill;
+    private boolean displayFormed;
+    private boolean displayRuptured;
 
     public SphereTankBlockEntity(BlockPos pos, BlockState state) {
         super(MiStorageBlockEntities.SPHERE_TANK.get(), pos, state);
@@ -73,6 +89,7 @@ public class SphereTankBlockEntity extends BlockEntity implements FluidEndpoint,
             }
             materialized.dismantle(TankDropSink.liquid(level, pos));
             setChanged();
+            syncToClient();
             return true;
         }
         pending = null;
@@ -81,7 +98,31 @@ public class SphereTankBlockEntity extends BlockEntity implements FluidEndpoint,
         }
         tank.dismantle(TankDropSink.liquid(level, pos));
         setChanged();
+        syncToClient();
         return true;
+    }
+
+    @Nullable
+    public ResourceLocation displayFluidId() {
+        return displayFluidId;
+    }
+
+    public float displayFill() {
+        return displayFill;
+    }
+
+    public boolean displayFormed() {
+        return displayFormed;
+    }
+
+    public boolean displayRuptured() {
+        return displayRuptured;
+    }
+
+    private void syncToClient() {
+        if (level != null && !level.isClientSide) {
+            level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 3);
+        }
     }
 
     // ---------------- 几何 / 成型 ----------------
@@ -125,6 +166,10 @@ public class SphereTankBlockEntity extends BlockEntity implements FluidEndpoint,
 
     /** 仅成型/成员变动时调用：重新扫描球壳并按新容积重建罐体（保留存量）。 */
     public void revalidateShape() {
+        revalidateShape(true);
+    }
+
+    private void revalidateShape(boolean notifyClient) {
         if (isRemoved() || !(getLevel() instanceof ServerLevel serverLevel)) {
             return;
         }
@@ -162,6 +207,9 @@ public class SphereTankBlockEntity extends BlockEntity implements FluidEndpoint,
         }
         if (changed) {
             setChanged();
+            if (notifyClient && !awaitingChunks) {
+                syncToClient();
+            }
         }
     }
 
@@ -197,6 +245,9 @@ public class SphereTankBlockEntity extends BlockEntity implements FluidEndpoint,
                 || beforeAmount != tank.amount() || beforeVented != tank.vented()
                 || beforeOverflow != tank.overflowed())) {
             setChanged();
+            if (accepted > 0 || beforeRuptured != tank.ruptured() || beforeAmount != tank.amount()) {
+                syncToClient();
+            }
         }
         return accepted;
     }
@@ -210,6 +261,7 @@ public class SphereTankBlockEntity extends BlockEntity implements FluidEndpoint,
     public boolean repair() {
         if (tank != null && tank.repair()) {
             setChanged();
+            syncToClient();
             return true;
         }
         return false;
@@ -223,6 +275,7 @@ public class SphereTankBlockEntity extends BlockEntity implements FluidEndpoint,
         TemperedFluid out = tank.drain(maxAmount, simulate);
         if (!simulate && !out.isEmpty()) {
             setChanged();
+            syncToClient();
         }
         return out;
     }
@@ -304,7 +357,7 @@ public class SphereTankBlockEntity extends BlockEntity implements FluidEndpoint,
     @Override
     public void setLevel(Level level) {
         super.setLevel(level);
-        revalidateShape();
+        revalidateShape(false);
     }
 
     @Override
@@ -323,9 +376,58 @@ public class SphereTankBlockEntity extends BlockEntity implements FluidEndpoint,
     @Override
     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
+        boolean displayOnly = (tag.contains(TAG_DISPLAY_FILL) || tag.contains(TAG_DISPLAY_FORMED)
+                || tag.contains(TAG_DISPLAY_RUPTURED) || tag.contains(TAG_DISPLAY_FLUID))
+                && !tag.contains(TAG_TANK) && !tag.contains(TAG_LABEL);
+        if (displayOnly) {
+            return;
+        }
         label = tag.getString(TAG_LABEL);
         tank = null;
         pending = tag.contains(TAG_TANK) ? tag.getCompound(TAG_TANK).copy() : null;
-        revalidateShape();
+        revalidateShape(false);
+    }
+
+    // ---------------- 客户端同步（仅轻量液位与状态摘要） ----------------
+
+    @Override
+    public ClientboundBlockEntityDataPacket getUpdatePacket() {
+        return ClientboundBlockEntityDataPacket.create(this);
+    }
+
+    @Override
+    public void onDataPacket(Connection net, ClientboundBlockEntityDataPacket pkt,
+                             HolderLookup.Provider lookupProvider) {
+        CompoundTag tag = pkt.getTag();
+        if (tag != null) {
+            handleUpdateTag(tag, lookupProvider);
+        }
+    }
+
+    @Override
+    public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
+        CompoundTag tag = new CompoundTag();
+        TemperedFluid stored = tank == null ? TemperedFluid.EMPTY : tank.stored();
+        if (!stored.isEmpty() && stored.fluid() != Fluids.EMPTY) {
+            tag.putString(TAG_DISPLAY_FLUID, BuiltInRegistries.FLUID.getKey(stored.fluid()).toString());
+        }
+        long cap = capacityMb();
+        float fill = cap <= 0 ? 0.0F : Math.min(1.0F, Math.max(0.0F, amount() / (float) cap));
+        tag.putFloat(TAG_DISPLAY_FILL, fill);
+        tag.putBoolean(TAG_DISPLAY_FORMED, formed());
+        tag.putBoolean(TAG_DISPLAY_RUPTURED, ruptured());
+        return tag;
+    }
+
+    @Override
+    public void handleUpdateTag(CompoundTag tag, HolderLookup.Provider lookupProvider) {
+        displayFluidId = tag.contains(TAG_DISPLAY_FLUID)
+                ? ResourceLocation.tryParse(tag.getString(TAG_DISPLAY_FLUID))
+                : null;
+        displayFill = tag.contains(TAG_DISPLAY_FILL)
+                ? Math.min(1.0F, Math.max(0.0F, tag.getFloat(TAG_DISPLAY_FILL)))
+                : 0.0F;
+        displayFormed = tag.getBoolean(TAG_DISPLAY_FORMED);
+        displayRuptured = tag.getBoolean(TAG_DISPLAY_RUPTURED);
     }
 }

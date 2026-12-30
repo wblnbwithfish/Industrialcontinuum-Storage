@@ -101,12 +101,10 @@ public class RollerBlock extends BaseEntityBlock {
     @Override
     public <T extends BlockEntity> BlockEntityTicker<T> getTicker(Level level, BlockState state, BlockEntityType<T> type) {
         if (level.isClientSide) {
-            return null;
+            return createTickerHelper(type, MiStorageBlockEntities.ROLLER.get(),
+                    (lvl, pos, st, roller) -> roller.clientTick());
         }
-        return (lvl, pos, st, be) -> {
-            if (be instanceof RollerBlockEntity roller) {
-                roller.serverTick();
-            }
-        };
+        return createTickerHelper(type, MiStorageBlockEntities.ROLLER.get(),
+                (lvl, pos, st, roller) -> roller.serverTick());
     }
 }

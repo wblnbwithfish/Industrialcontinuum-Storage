@@ -1,0 +1,16 @@
+{
+  "field": "automation",
+  "icon": "mi_storage:roller",
+  "unlocks": [
+    "mi_storage:roller",
+    "mi_storage:palletizer",
+    "mi_storage:depalletizer"
+  ],
+  "sample": "mi:conveyor",
+  "trial": {
+    "mi:conveyor": 4,
+    "mi:robotic_arm": 1,
+    "mi:machine_casing": 1,
+    "minecraft:hopper": 2
+  }
+}

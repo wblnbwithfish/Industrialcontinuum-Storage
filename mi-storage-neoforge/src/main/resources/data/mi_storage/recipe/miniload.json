@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "ARA",
+    "CMC",
+    "ADA"
+  ],
+  "key": {
+    "A": {
+      "tag": "c:plates/aluminum"
+    },
+    "R": {
+      "item": "mi:robotic_arm"
+    },
+    "C": {
+      "item": "mi:fast_conveyor"
+    },
+    "M": {
+      "item": "mi:control_board"
+    },
+    "D": {
+      "item": "mi:data_cable"
+    }
+  },
+  "result": {
+    "id": "mi_storage:miniload",
+    "count": 1
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "field": "fluid_storage",
+  "icon": "mi_storage:atm_tank",
+  "unlocks": [
+    "mi_storage:atm_tank",
+    "mi_storage:berm",
+    "mi_storage:gas_holder"
+  ],
+  "sample": "mi:steel_fluid_pipe",
+  "trial": {
+    "mi:steel_fluid_pipe": 4,
+    "mi:level_sensor": 1,
+    "mi:pressure_sensor": 1,
+    "minecraft:bricks": 6
+  }
+}

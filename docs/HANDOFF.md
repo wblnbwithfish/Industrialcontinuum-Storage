@@ -1,8 +1,24 @@
 # HANDOFF（每次会话结束更新）
 
-- main HEAD: c5f7f6a（Commit 1：`mi-api 0.9.0` / Core `0.8.2` 集成 + 16x16 工业像素画与 3D 方块/实体模型）+ 当前 Milestone 2/3 收口改动（待本地 Commit 2）：包前缀 `io.github.muxue1230.mi.storage`（命名空间 `mi_storage`），`mi-api` 0.8.0 → **0.9.0**、运行期 Core `industrial-continuum-neoforge-0.8.2.jar`（`mods.toml` 要求 `[0.8.2,)`）；并已完成 S2a–S3 全套仓储设施与 `mi-api 0.9.0` 对接、储罐拆除流体清理、全项目四阶段 CI 加固与 GameTest 卫生清理
-- 绿基线: **233 单测（40 个测试类）+ 165 GameTest + `python tools/balance_check.py` + 四阶段 `python tools/ci_check.py`**（Core `0.8.2` / `mi-api 0.9.0`）
-  最新一轮（`mi-api 0.9.0` / Core `0.8.2` 深化收口 + 四类储罐拆除清理 + 资产生成/CI/GameTest 卫生）：
+- main HEAD: 1cdf75f（待本地新提交）：包前缀 `io.github.muxue1230.mi.storage`（命名空间 `mi_storage`），`mi-api` **0.9.0**、运行期 Core `industrial-continuum-neoforge-0.8.2.jar`（`mods.toml` 要求 `[0.8.2,)`）；已完成 S1–S3 全套仓储设施、生存合成与 11 主题研究树、世界内货物/液位/堆垛机渲染与客户端实时同步、`mi-api 0.9.0` 多方块货架与储罐状态读数、以及四阶段全项目 CI 加固
+- 绿基线: **234 单测（40 个测试类，0 失败/错误/跳过）+ 172 GameTest + `python tools/balance_check.py` + 四阶段 `python tools/ci_check.py`**（Core `0.8.2` / `mi-api 0.9.0`）
+  最新一轮（生存配方与研究树 + 世界内视觉渲染/客户端同步 + 多方块 `rack_bay`/储罐状态读数 + 生成器与 CI 同步）：
+  - 生存合成与 11 主题研究树（`tools/gen_storage.py`）：
+    * 生成全部 38/38 个注册物品的 `data/mi_storage/recipe/*.json`（35 方块 + `label`/`forklift_spawn_egg`/`agv_spawn_egg`）；
+    * 生成 11 个 MI 研究主题 `data/mi_storage/mi/research/*.json`（`unit_load`、`bulk_handling`、`wms_data`、`pallet_automation`、`bulk_yards_and_silos`、`fluid_and_gas_vessels`、`high_density_racks`、`automated_warehousing`、`cryo_and_sphere_vessels`、`controlled_zones`、`mobile_logistics`），覆盖全部 38 物品且 0 重复解锁；
+    * 新增 `RecipeAndResearchGameTests`（2 条）验证服务端配方管理器覆盖全部 38 物品与研究主题 JSON 解析；
+  - 世界内视觉渲染与客户端实时同步：
+    * 客户端注册 10 个 `BlockEntityRenderer`（`MiStorageClient.onRenderers`）：`UnitLoadBlockEntityRenderer`（`PALLET`/`ROLLER`/`SORTER`/`WEIGH_SCALE`/`SCAN_GATE`，带 `Roller`/`Sorter` 客户端进度插值推进）、`TankGaugeRenderer`（`ATM_TANK`/`GAS_HOLDER`/`CRYO_TANK`/`SPHERE_TANK` 四面工业视镜液位条 + 球罐状态 LED）、`AsrsStackerRenderer`（`ASRS` 库容条、动态堆垛车滑块及磨损/队列 LED）；`ForkliftRenderer`/`AgvRenderer` 渲染同步载货；
+    * 10 个 BE 实现轻量纯展示 `getUpdateTag` + `handleUpdateTag` + `onDataPacket`（不污染 `saveAdditional` 磁盘存档，缺省字段时正确复位、覆盖标签清除与称重台清空重置；`CryoTankBlockEntity` 按变化节流、`AsrsBlockEntity` 按状态变化检测发包）；
+    * `ForkliftEntity`（`DATA_CARGO`/`DATA_CARGO_ITEM`/`DATA_CARGO_FILL`）与 `AgvEntity`（`DATA_CARGO`）新增 `SynchedEntityData` 同步；新增 `ClientSyncGameTests`（3 条）覆盖 10 个 BE 与两类实体的同步往返及无盘污染；
+  - `mi-api 0.9.0` 多方块货架与储罐空手状态读数：
+    * `MultiblockRackLookup` 新增 `extractPallet`/`insertPallet`（复用 `MiStorage.palletMaterializer()` 与 `StorageEvents`），接入 `ForkliftEntity.pickFrom`/`placeInto` 与 `RackBayBlock.useItemOn`（支持已成型多方块 `rack_bay` 直接右键整托上架或经 `ManualIO` 填散件）；
+    * 新增 `TankStatusHelper` 并接入 `AtmTankBlock`/`GasHolderBlock`/`CryoTankBlock`/`SphereTankBlock` 的 `useWithoutItem` 空手右键动作栏状态读数（流体名、存量/容量 mB、液位%、温度 °C、压力 bar 及空罐/未成型/损毁提示）；
+    * `MultiblockRackLookupTest` 新增 1 条空值/边界单测（共 234 单测），新增 `TankStatusAndMultiblockGameTests`（2 条）覆盖四类储罐读数与多方块 `rack_bay` 交互；
+  - 生成器与 CI 加固：
+    * `tools/gen_assets.py` 新增 11 个研究主题标题/描述键及 4 个储罐状态提示键（`en_us`/`zh_cn` 共 87 键），`tools/gen_manual.py` 同步更新 `docs/MANUAL.md`；
+    * `tools/ci_check.py` 在 `--static` 与 `--jar` 扩展：100% 配方/研究覆盖校验、配方环路可接地校验、`%s` 本地化占位符一致校验、`research.mi_storage.<topic>`(+`.desc`) 双语键校验及同步 BE 的 `handleUpdateTag` ↔ `onDataPacket` 配对静态校验。
+  上一轮（`1cdf75f`：`mi-api 0.9.0` / Core `0.8.2` 深化收口 + 四类储罐拆除清理 + 资产生成/CI/GameTest 卫生）：
   - `mi-api 0.9.0` 集成（含 Commit 1 `c5f7f6a` + Milestone 2 深化）：
     * `SphereTank` 接入 `mi-api 0.9.0` `VesselSafety`（`FixedValve(1.6 bar, 1.3 bar, 100‰)`）统一管理安全阀泄放与超压 `RUPTURED`/修复；
     * `ScanGateBlockEntity` 命中过滤规则（非 simulate）经 `MiApi.plc().postEvent(new PlcEvent(..., EVENT_SCAN_MATCH = 10, count, itemId))` 推 PLC 事件；`Api090IntegrationGameTests` 验证 `StorageEvent` 自动转发至 PLC/基础控制器、`PlcApi.subscribe`、`StorageApi.removeListener`（幂等返回值）与 `StructureApi` 未加载区块零加载查询；
@@ -557,7 +573,8 @@
   `slots`、`free = 容量 - 占用`（此前恒 0），计费同口径；工业箱用例已断言 54/52
 - `loc_count` 通用分支: 输出 `slots` 统一为占用库位数（与货架/StorageHost 分支一致），计费不变
 - 下一步候选: 待 `mi-api` 为 `StructureApi.newController` 开放 `ControlPoint`/`DataPointProvider` 与自定义菜单钩子后，将 `RackControllerBlockEntity` 薄替换/兼容至 `newController`/`trackController`；或推进尚未定义规格的 S4 设施扩展（需先在 `docs/PLAN.md` 明确规格与验收条件）
-- 债清单: 编译期 0 警告；`RackLogic` 委托/`onResumed`/`writeDataPoints` 与 `MultiblockRackLookup` 已由单测 + G0 + `Api090IntegrationGameTests` 覆盖；
+- 债清单: 编译期 0 警告；全 38 项生存合成配方与 11 主题研究树、10 个 BE 客户端渲染与 `SynchedEntityData` 同步、多方块 `rack_bay`/叉车与储罐状态读数均已实测通过（**234 单测 / 40 类 + 172 GameTest + `balance_check.py` + 四阶段 `ci_check.py`**）；
+  `RackLogic` 委托/`onResumed`/`writeDataPoints` 与 `MultiblockRackLookup` 已由单测 + G0 + `Api090IntegrationGameTests` + `TankStatusAndMultiblockGameTests` 覆盖；
   四类储罐拆除清理（`TankDropSink`）、全 15 处 `StorageApi.removeListener` 清理、15 个 GameTest 文件 `rel 1..5`/纵向错层隔离（含 `SphereTankGameTests` `y=14/26/38` 清壳与 `BulkSiloGameTests` `d=7` 缩容高空清壳）、以及 `tools/gen_assets.py` / `gen-placeholder-assets.ps1` / `ci_check.py` 四阶段校验已全部解决；
   `YardGameTests` 三个用例仍使用不同高度（1/11/21）避免并行标桩互相误配对（标桩配对半径 64 格）；
   新写 GameTest 须继续遵守 `empty` 模板水平 `1..5`（并行间距 `bounds.xsize + 5 = 6`）、大于 5 格的多方块结构采用高空 `y >= 10` 错层 + 结束清壳、并在 `try/finally` 内清理监听器（`removeListener`/`Subscription.close`）与掉落物（`DropProbe.take`）；

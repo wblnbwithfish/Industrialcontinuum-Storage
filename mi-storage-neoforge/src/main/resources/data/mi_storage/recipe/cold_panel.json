@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "AIA",
+    "IKI",
+    "AIA"
+  ],
+  "key": {
+    "A": {
+      "tag": "c:plates/aluminum"
+    },
+    "I": {
+      "item": "mi:insulation"
+    },
+    "K": {
+      "item": "minecraft:packed_ice"
+    }
+  },
+  "result": {
+    "id": "mi_storage:cold_panel",
+    "count": 4
+  }
+}

@@ -3,10 +3,12 @@ package io.github.muxue1230.mi.storage.neoforge.sphere;
 import com.mojang.serialization.MapCodec;
 import io.github.muxue1230.mi.storage.neoforge.MiStorageBlockEntities;
 import io.github.muxue1230.mi.storage.neoforge.tank.TankBucketInteraction;
+import io.github.muxue1230.mi.storage.neoforge.tank.TankStatusHelper;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
@@ -69,6 +71,13 @@ public class SphereTankBlock extends BaseEntityBlock {
             return ItemInteractionResult.SUCCESS;
         }
         return TankBucketInteraction.use(state, level, pos, player, hand, hit);
+    }
+
+    /** 空手右键在 action bar 显示球罐状态（未成型 / 损毁 / 空罐 / 流体与温压）。 */
+    @Override
+    protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos,
+                                               Player player, BlockHitResult hit) {
+        return TankStatusHelper.useWithoutItem(level, pos, player);
     }
 
     /** Core 的扳手物品（{@code mi:wrench}）；Core 未提供时视为没有修复工具。 */

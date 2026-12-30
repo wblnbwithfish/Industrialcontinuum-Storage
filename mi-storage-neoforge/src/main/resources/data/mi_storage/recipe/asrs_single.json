@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "BAB",
+    "GCG",
+    "BMB"
+  ],
+  "key": {
+    "B": {
+      "item": "mi_storage:rack_bay"
+    },
+    "A": {
+      "item": "mi:robotic_arm"
+    },
+    "G": {
+      "item": "mi:gearbox"
+    },
+    "C": {
+      "item": "mi:advanced_control_board"
+    },
+    "M": {
+      "item": "mi:electric_motor"
+    }
+  },
+  "result": {
+    "id": "mi_storage:asrs_single",
+    "count": 1
+  }
+}

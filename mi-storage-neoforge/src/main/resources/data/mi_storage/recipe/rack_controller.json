@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "SBS",
+    "FMF",
+    "SCS"
+  ],
+  "key": {
+    "S": {
+      "tag": "c:plates/steel"
+    },
+    "B": {
+      "item": "mi:basic_controller"
+    },
+    "F": {
+      "item": "mi:steel_frame"
+    },
+    "M": {
+      "item": "mi:inventory_sensor"
+    },
+    "C": {
+      "item": "mi:data_cable"
+    }
+  },
+  "result": {
+    "id": "mi_storage:rack_controller",
+    "count": 1
+  }
+}

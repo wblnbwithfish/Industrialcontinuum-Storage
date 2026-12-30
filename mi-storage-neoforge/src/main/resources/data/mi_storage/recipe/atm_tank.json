@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "PLP",
+    "SBS",
+    "PFP"
+  ],
+  "key": {
+    "P": {
+      "tag": "c:plates/steel"
+    },
+    "L": {
+      "item": "mi:level_sensor"
+    },
+    "S": {
+      "item": "mi:steel_fluid_pipe"
+    },
+    "B": {
+      "item": "minecraft:bucket"
+    },
+    "F": {
+      "item": "mi:machine_casing"
+    }
+  },
+  "result": {
+    "id": "mi_storage:atm_tank",
+    "count": 1
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "PBP",
+    "SMS",
+    "PHP"
+  ],
+  "key": {
+    "P": {
+      "tag": "c:plates/steel"
+    },
+    "B": {
+      "item": "mi:basic_controller"
+    },
+    "S": {
+      "item": "mi_storage:silo_shell"
+    },
+    "M": {
+      "item": "mi:level_sensor"
+    },
+    "H": {
+      "item": "minecraft:hopper"
+    }
+  },
+  "result": {
+    "id": "mi_storage:bulk_silo",
+    "count": 1
+  }
+}

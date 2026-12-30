@@ -15,8 +15,12 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.Connection;
+import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -44,6 +48,8 @@ public class ScanGateBlockEntity extends BlockEntity implements ItemEndpoint, Da
     private static final String TAG_FILTER = "filter";
     private static final String TAG_PULSE = "pulse";
     private static final String TAG_LABEL = "label";
+    private static final String TAG_DISPLAY_ITEM = "DisplayItem";
+    private static final String TAG_DISPLAY_FILL = "DisplayFill";
 
     @Nullable
     private ItemStack unit;
@@ -52,6 +58,11 @@ public class ScanGateBlockEntity extends BlockEntity implements ItemEndpoint, Da
     private String label = "";
     /** 内容是否已处理，避免 playerWillDestroy 与 onRemove 双掉（或创造模式误掉）。 */
     private boolean contentsDropped;
+
+    /** 仅客户端渲染用的瞬态显示字段（永不写入磁盘存档）。 */
+    @Nullable
+    private ResourceLocation displayItemId;
+    private float displayFill;
 
     public ScanGateBlockEntity(BlockPos pos, BlockState state) {
         super(MiStorageBlockEntities.SCAN_GATE.get(), pos, state);
@@ -68,6 +79,15 @@ public class ScanGateBlockEntity extends BlockEntity implements ItemEndpoint, Da
 
     public String filter() {
         return filter;
+    }
+
+    @Nullable
+    public ResourceLocation displayItemId() {
+        return displayItemId;
+    }
+
+    public float displayFill() {
+        return displayFill;
     }
 
     /** 规则格式与分拣器一致；空串表示不过滤。 */
@@ -169,6 +189,7 @@ public class ScanGateBlockEntity extends BlockEntity implements ItemEndpoint, Da
                 }
             }
             setChanged();
+            syncToClient();
         }
         ItemStack leftover = stack.copy();
         leftover.shrink(1);
@@ -184,6 +205,7 @@ public class ScanGateBlockEntity extends BlockEntity implements ItemEndpoint, Da
         if (!simulate) {
             unit = null;
             setChanged();
+            syncToClient();
         }
         return out;
     }
@@ -199,6 +221,9 @@ public class ScanGateBlockEntity extends BlockEntity implements ItemEndpoint, Da
         if (pulseTicks > 0) {
             pulseTicks--;
             setChanged();
+            if (pulseTicks == 0) {
+                syncToClient();
+            }
         }
     }
 
@@ -222,6 +247,7 @@ public class ScanGateBlockEntity extends BlockEntity implements ItemEndpoint, Da
         unit = null;
         pulseTicks = 0;
         setChanged();
+        syncToClient();
     }
 
     // ---------------- DataLabeled ----------------
@@ -235,6 +261,7 @@ public class ScanGateBlockEntity extends BlockEntity implements ItemEndpoint, Da
     public void setLabel(String value) {
         this.label = value == null ? "" : value;
         setChanged();
+        syncToClient();
     }
 
     // ---------------- 存读档 ----------------
@@ -253,24 +280,89 @@ public class ScanGateBlockEntity extends BlockEntity implements ItemEndpoint, Da
     @Override
     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
-        unit = tag.contains(TAG_UNIT) ? ItemStack.parseOptional(registries, tag.getCompound(TAG_UNIT)) : null;
-        if (unit != null && unit.isEmpty()) {
+        if (tag.contains(TAG_UNIT)) {
+            unit = ItemStack.parseOptional(registries, tag.getCompound(TAG_UNIT));
+            if (unit != null && unit.isEmpty()) {
+                unit = null;
+            }
+        } else if (tag.contains(TAG_FILTER) || tag.contains(TAG_PULSE)) {
             unit = null;
         }
-        filter = tag.getString(TAG_FILTER);
-        pulseTicks = tag.getInt(TAG_PULSE);
-        label = tag.getString(TAG_LABEL);
+        if (tag.contains(TAG_FILTER)) {
+            filter = tag.getString(TAG_FILTER);
+        }
+        if (tag.contains(TAG_PULSE)) {
+            pulseTicks = tag.getInt(TAG_PULSE);
+        }
+        if (tag.contains(TAG_LABEL)) {
+            label = tag.getString(TAG_LABEL);
+        }
     }
 
-    // ---------------- 客户端同步（过滤规则供 GUI 显示） ----------------
+    // ---------------- 客户端同步（过滤规则/货物供 GUI 与世界渲染） ----------------
 
     @Override
-    public net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket getUpdatePacket() {
-        return net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket.create(this);
+    public ClientboundBlockEntityDataPacket getUpdatePacket() {
+        return ClientboundBlockEntityDataPacket.create(this);
+    }
+
+    @Override
+    public void onDataPacket(Connection net, ClientboundBlockEntityDataPacket pkt,
+                             HolderLookup.Provider lookupProvider) {
+        CompoundTag tag = pkt.getTag();
+        if (tag != null) {
+            handleUpdateTag(tag, lookupProvider);
+        }
     }
 
     @Override
     public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
-        return saveWithoutMetadata(registries);
+        CompoundTag tag = new CompoundTag();
+        if (unit != null && !unit.isEmpty()) {
+            tag.put(TAG_UNIT, unit.save(registries));
+        }
+        tag.putString(TAG_FILTER, filter);
+        tag.putInt(TAG_PULSE, pulseTicks);
+        if (!label.isEmpty()) {
+            tag.putString(TAG_LABEL, label);
+        }
+        writeDisplayFields(tag);
+        return tag;
+    }
+
+    @Override
+    public void handleUpdateTag(CompoundTag tag, HolderLookup.Provider lookupProvider) {
+        unit = tag.contains(TAG_UNIT) ? ItemStack.parseOptional(lookupProvider, tag.getCompound(TAG_UNIT)) : null;
+        if (unit != null && unit.isEmpty()) {
+            unit = null;
+        }
+        if (tag.contains(TAG_FILTER)) {
+            filter = tag.getString(TAG_FILTER);
+        }
+        if (tag.contains(TAG_PULSE)) {
+            pulseTicks = tag.getInt(TAG_PULSE);
+        }
+        this.label = tag.contains(TAG_LABEL) ? tag.getString(TAG_LABEL) : "";
+        displayItemId = tag.contains(TAG_DISPLAY_ITEM)
+                ? ResourceLocation.tryParse(tag.getString(TAG_DISPLAY_ITEM))
+                : null;
+        displayFill = tag.contains(TAG_DISPLAY_FILL)
+                ? Math.min(1.0F, Math.max(0.0F, tag.getFloat(TAG_DISPLAY_FILL)))
+                : 0.0F;
+    }
+
+    private void writeDisplayFields(CompoundTag tag) {
+        if (unit != null && !unit.isEmpty() && level instanceof ServerLevel serverLevel) {
+            UUID id = PalletItem.palletId(unit);
+            PalletRecord rec = id == null ? null : PalletRegistry.get(serverLevel).get(id);
+            if (rec != null && rec.count() > 0 && rec.item() != null && rec.item() != Items.AIR) {
+                tag.putString(TAG_DISPLAY_ITEM, BuiltInRegistries.ITEM.getKey(rec.item()).toString());
+                int cap = Math.max(1, rec.effectiveCapacityStacks()
+                        * Math.max(1, new ItemStack(rec.item()).getMaxStackSize()));
+                tag.putFloat(TAG_DISPLAY_FILL, Math.min(1.0F, Math.max(0.0F, rec.count() / (float) cap)));
+                return;
+            }
+        }
+        tag.putFloat(TAG_DISPLAY_FILL, 0.0F);
     }
 }

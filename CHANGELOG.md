@@ -2,6 +2,35 @@
 
 ## 未发布（接手整理）
 
+### 配方与研究 · 全 38 注册物品生存合成配方与 11 主题 MI 研究树
+
+- `tools/gen_storage.py` 生成全部 38/38 个 `MiStorageBlocks.ITEMS` 注册物品（35 方块 + `label`、`forklift_spawn_egg`、`agv_spawn_egg`）的标准工作台有序/无序配方 `data/mi_storage/recipe/*.json`；
+- 生成 11 个阶段研究主题 `data/mi_storage/mi/research/*.json`（`unit_load`、`bulk_handling`、`wms_data`、`pallet_automation`、`bulk_yards_and_silos`、`fluid_and_gas_vessels`、`high_density_racks`、`automated_warehousing`、`cryo_and_sphere_vessels`、`controlled_zones`、`mobile_logistics`），覆盖全部 38 物品且 0 重复解锁；
+- 新增 `RecipeAndResearchGameTests`（2 条）验证服务端 `RecipeManager` 覆盖全部 38 物品与研究 JSON 校验；
+
+### 渲染与同步 · 世界内货物/液位/堆垛机视觉渲染与客户端同步
+
+- `MiStorageClient.onRenderers` 注册 10 个 `BlockEntityRenderer`：
+  - `UnitLoadBlockEntityRenderer`（`PALLET`/`ROLLER`/`SORTER`/`WEIGH_SCALE`/`SCAN_GATE`）：在托盘/物料笼与输送设备上渲染同步整托及货物堆叠，并为 `RollerBlock`/`SorterBlock` 提供客户端 `progress` 平滑插值推进；
+  - `TankGaugeRenderer`（`ATM_TANK`/`GAS_HOLDER`/`CRYO_TANK`/`SPHERE_TANK`）：四面绘制工业液位视镜与介质着色液柱，球罐附带成型/损毁状态 LED；
+  - `AsrsStackerRenderer`（`ASRS`）：绘制库容填充柱、由 `displayStep`/`displayQueue` 驱动的动态堆垛车滑块以及就绪/繁忙/磨损 LED；
+- 升级 `ForkliftRenderer`（货叉前端渲染同步整托与货物堆叠）与 `AgvRenderer`（顶部举升平台渲染同步载货）；
+- 为 10 个同步 BE 实现轻量纯展示 `getUpdateTag` + `handleUpdateTag` + `onDataPacket`（不写入 `saveAdditional` 磁盘存档，缺省字段时准确复位、覆盖标签清除与称重台清空复位；`CryoTankBlockEntity` 按状态变化节流、`AsrsBlockEntity` 按占用/队列/磨损/步数变化发包）；
+- `ForkliftEntity`（`DATA_CARGO`/`DATA_CARGO_ITEM`/`DATA_CARGO_FILL`）与 `AgvEntity`（`DATA_CARGO`）新增 `SynchedEntityData` 同步；新增 `ClientSyncGameTests`（3 条）验证 10 个 BE 与两类实体的同步往返及无存档污染；
+
+### 交互 · 多方块 `rack_bay` 整托/散件入库、叉车多方块取放与储罐空手状态读数
+
+- `MultiblockRackLookup` 新增 `extractPallet`/`insertPallet`（委托 `MiStorage.palletMaterializer()` 与 `StorageEvents`），接入 `ForkliftEntity.pickFrom`/`placeInto` 与 `RackBayBlock.useItemOn`（支持已成型多方块 `rack_bay` 右键整托上架或经 `ManualIO` 填散件）；
+- 新增 `TankStatusHelper` 并接入 `AtmTankBlock`/`GasHolderBlock`/`CryoTankBlock`/`SphereTankBlock` 的 `useWithoutItem` 空手右键动作栏状态读数（流体名、存量/容量 mB、液位%、温度 °C、压力 bar 及空罐/未成型/损毁提示）；
+- `MultiblockRackLookupTest` 新增 1 条空值/边界单测（234 单测 / 40 类），新增 `TankStatusAndMultiblockGameTests`（2 条）验证四类储罐读数与多方块 `rack_bay` 交互；
+
+### 工具、手册与 CI · 本地化补全、手册同步与静态/JAR 校验加固
+
+- `tools/gen_assets.py` 补充 11 个研究主题 `research.mi_storage.<topic>`(+`.desc`) 与 4 个储罐状态提示键，重新生成 `en_us.json` 与 `zh_cn.json`（各 87 键）；
+- `tools/gen_manual.py` 同步生存配方、11 主题研究、世界内视觉渲染、多方块 `rack_bay` 交互与储罐空手状态读数并重生成 `docs/MANUAL.md`；
+- `tools/ci_check.py` 扩展配方/研究 100% 覆盖校验、配方环路可接地校验、`%s` 本地化占位符一致校验、`research.mi_storage.*` 双语键校验及同步 BE `handleUpdateTag` ↔ `onDataPacket` 配对校验；
+- 绿基线 **234 单测（40 类，0 失败/错误/跳过）+ 172 GameTest + `balance_check.py` + 四阶段 `ci_check.py`**。
+
 ### 清理 · GameTest 监听注销与并行网格坐标隔离
 
 - 补齐 7 个 GameTest 文件共 15 处 `MiApi.storage().addListener(...)` 的 `removeListener` 清理

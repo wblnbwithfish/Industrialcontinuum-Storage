@@ -233,7 +233,12 @@ MI: Storage 是 MI Core 的**独立衍生模组**（独立仓库 / jar，硬前�
 > `newController` 换型继续延后至 `mi-api` 为控制器开放 `ControlPoint`/`DataPointProvider`/自定义 GUI 钩子（避免破坏现有控制器/菜单/存读档兼容）；
 > 16x16 工业风像素材质 + 3D 方块/实体模型（`tools/gen_assets.py --art/--data/--all`、受 `-ForcePlaceholders` 保护的 `gen-placeholder-assets.ps1`）、
 > 全项目四阶段 CI 加固（`tools/ci_check.py`）、GameTest 15 处 `StorageApi.removeListener` 与 15 个文件 `rel 1..5`/纵向分层隔离全部收口；
-> 绿基线 233 单测（40 类）+ 165 GameTest + `balance_check.py` + 四阶段 `ci_check.py`。
+> 绿基线 234 单测（40 类）+ 172 GameTest + `balance_check.py` + 四阶段 `ci_check.py`。
+> 最新轮次（Survival 配方/研究树、世界内渲染/客户端同步、`mi-api 0.9.0` 多方块交互与储罐状态读数、CI 加固）：
+> - 生存合成配方与完整 11 主题 MI 研究树：`tools/gen_storage.py` 生成全部 38/38 个注册物品的 `data/mi_storage/recipe/*.json` 与 11 个阶段研究主题 `data/mi_storage/mi/research/*.json`（覆盖全部 38 物品、0 重复解锁，`RecipeAndResearchGameTests` 2 条覆盖）；
+> - 世界内货物 / 液位 / 堆垛机渲染与客户端实时同步：新增 `UnitLoadBlockEntityRenderer`（`PALLET`/`ROLLER`/`SORTER`/`WEIGH_SCALE`/`SCAN_GATE`）、`TankGaugeRenderer`（四类储罐四面工业视镜 + 球罐成型/损毁 LED）、`AsrsStackerRenderer`（库容条、动态堆垛车滑块、磨损/队列 LED），升级 `ForkliftRenderer`/`AgvRenderer` 渲染载货；10 个 BE 实现轻量纯展示 `getUpdateTag` + `handleUpdateTag` + `onDataPacket`（`CryoTank` 节流、`Asrs` 变更检测、不污染存档 NBT、清标签/称重台清单元正确复位）；`ForkliftEntity`（`DATA_CARGO`/`DATA_CARGO_ITEM`/`DATA_CARGO_FILL`）与 `AgvEntity`（`DATA_CARGO`）同步实体数据（`ClientSyncGameTests` 3 条覆盖）；
+> - `mi-api 0.9.0` 多方块货架与储罐体验对齐：`MultiblockRackLookup.extractPallet`/`insertPallet` 接入 `ForkliftEntity` 与 `RackBayBlock.useItemOn`（支持多方块 `rack_bay` 直接整托/散件入库及叉车取放），新增 `TankStatusHelper` 接入四类储罐方块空手右键动作栏状态读数（`TankStatusAndMultiblockGameTests` 2 条 + `MultiblockRackLookupTest` 1 条新增单测覆盖）；
+> - 生成器与 CI 加固：`tools/gen_assets.py` 补齐 11 个研究主题与 4 个储罐状态本地化键（en/zh 各 87 键），`tools/gen_manual.py` 同步生成 `docs/MANUAL.md`，`tools/ci_check.py` 扩展配方/研究 100% 覆盖、配方环路可接地校验、`%s` 本地化占位符一致校验与 `handleUpdateTag`/`onDataPacket` 配对静态校验。
 
 ## 4. 设施与阶段映射
 
@@ -295,7 +300,7 @@ mi-storage/            独立仓库
 2. 控制器只在有任务时 tick，空闲 `ctx.idle()` 休眠，由端口或 PLC 唤醒。
 3. 不做每 tick 全扫描：结构校验仅成型/成员变动；库房体积校验仅围护变动。
 4. 保留物品→数量+库位列表的**汇总表**，存取时增量更新。
-5. 客户端只同步视野内库位「有无托盘 + 物品图标」，不同步数量批次；远距离简化模型。
+5. 客户端只同步视野内库位/单元轻量展示摘要（`DisplayItem`/`DisplayFill`/`DisplayFluid`/`DisplayFormed`/`DisplayRuptured`/`DisplayQueue`/`DisplayWorn`/`DisplayStep`），不同步数量批次进物品 NBT、不将展示字段写入磁盘 `saveAdditional`，远距离/大库仅传汇总与动画状态。
 6. 区块未加载不运行、库存不变；跨区块以控制器所在区块为准。
 7. 拆除库存全掉，合并满堆 + 分 tick 生成。
 

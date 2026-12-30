@@ -13,10 +13,16 @@ import io.github.muxue1230.mi.storage.neoforge.MiStorageConfig;
 import io.github.muxue1230.mi.storage.neoforge.tank.TankDropSink;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.Connection;
+import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.Fluids;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Locale;
 
@@ -29,10 +35,17 @@ import java.util.Locale;
 public class GasHolderBlockEntity extends BlockEntity implements FluidEndpoint, ControlPoint, DataPointProvider {
     private static final String TAG_HOLDER = "holder";
     private static final String TAG_LABEL = "label";
+    private static final String TAG_DISPLAY_FLUID = "DisplayFluid";
+    private static final String TAG_DISPLAY_FILL = "DisplayFill";
 
     private final GasHolder holder;
     private String label = "";
     private boolean contentsDropped;
+
+    /** 仅客户端渲染用的瞬态显示字段（永不写入磁盘存档）。 */
+    @Nullable
+    private ResourceLocation displayFluidId;
+    private float displayFill;
 
     public GasHolderBlockEntity(BlockPos pos, BlockState state) {
         super(MiStorageBlockEntities.GAS_HOLDER.get(), pos, state);
@@ -43,6 +56,21 @@ public class GasHolderBlockEntity extends BlockEntity implements FluidEndpoint, 
 
     public GasHolder holder() {
         return holder;
+    }
+
+    @Nullable
+    public ResourceLocation displayFluidId() {
+        return displayFluidId;
+    }
+
+    public float displayFill() {
+        return displayFill;
+    }
+
+    private void syncToClient() {
+        if (level != null && !level.isClientSide) {
+            level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 3);
+        }
     }
 
     /** 标记内容已处理（创造模式破坏时调用）。 */
@@ -61,6 +89,7 @@ public class GasHolderBlockEntity extends BlockEntity implements FluidEndpoint, 
         }
         holder.dismantle(TankDropSink.gasVenting());
         setChanged();
+        syncToClient();
         return true;
     }
 
@@ -76,6 +105,7 @@ public class GasHolderBlockEntity extends BlockEntity implements FluidEndpoint, 
         TemperedFluid out = holder.take(maxAmount);
         if (!out.isEmpty()) {
             setChanged();
+            syncToClient();
         }
         return out;
     }
@@ -88,6 +118,9 @@ public class GasHolderBlockEntity extends BlockEntity implements FluidEndpoint, 
         boolean counted = holder.vented() != beforeVented || holder.lowPressureRejects() != beforeRejects;
         if (!simulate && (accepted > 0 || counted)) {
             setChanged();
+            if (accepted > 0) {
+                syncToClient();
+            }
         }
         return accepted;
     }
@@ -155,7 +188,52 @@ public class GasHolderBlockEntity extends BlockEntity implements FluidEndpoint, 
     @Override
     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
-        label = tag.getString(TAG_LABEL);
-        holder.loadKeepingOverflow(tag.getCompound(TAG_HOLDER));
+        if (tag.contains(TAG_LABEL)) {
+            label = tag.getString(TAG_LABEL);
+        } else if (tag.contains(TAG_HOLDER)) {
+            label = "";
+        }
+        if (tag.contains(TAG_HOLDER)) {
+            holder.loadKeepingOverflow(tag.getCompound(TAG_HOLDER));
+        }
+    }
+
+    // ---------------- 客户端同步（仅轻量液位摘要） ----------------
+
+    @Override
+    public ClientboundBlockEntityDataPacket getUpdatePacket() {
+        return ClientboundBlockEntityDataPacket.create(this);
+    }
+
+    @Override
+    public void onDataPacket(Connection net, ClientboundBlockEntityDataPacket pkt,
+                             HolderLookup.Provider lookupProvider) {
+        CompoundTag tag = pkt.getTag();
+        if (tag != null) {
+            handleUpdateTag(tag, lookupProvider);
+        }
+    }
+
+    @Override
+    public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
+        CompoundTag tag = new CompoundTag();
+        TemperedFluid stored = holder.stored();
+        if (!stored.isEmpty() && stored.fluid() != Fluids.EMPTY) {
+            tag.putString(TAG_DISPLAY_FLUID, BuiltInRegistries.FLUID.getKey(stored.fluid()).toString());
+        }
+        float fill = holder.capacity() <= 0 ? 0.0F
+                : Math.min(1.0F, Math.max(0.0F, holder.amount() / (float) holder.capacity()));
+        tag.putFloat(TAG_DISPLAY_FILL, fill);
+        return tag;
+    }
+
+    @Override
+    public void handleUpdateTag(CompoundTag tag, HolderLookup.Provider lookupProvider) {
+        displayFluidId = tag.contains(TAG_DISPLAY_FLUID)
+                ? ResourceLocation.tryParse(tag.getString(TAG_DISPLAY_FLUID))
+                : null;
+        displayFill = tag.contains(TAG_DISPLAY_FILL)
+                ? Math.min(1.0F, Math.max(0.0F, tag.getFloat(TAG_DISPLAY_FILL)))
+                : 0.0F;
     }
 }

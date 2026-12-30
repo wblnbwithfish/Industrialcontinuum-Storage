@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "WBW",
+    "PCP",
+    "WDW"
+  ],
+  "key": {
+    "W": {
+      "item": "mi_storage:haz_wall"
+    },
+    "B": {
+      "item": "mi:advanced_control_board"
+    },
+    "P": {
+      "item": "mi:pressure_sensor"
+    },
+    "C": {
+      "item": "mi:machine_casing"
+    },
+    "D": {
+      "item": "mi:data_cable"
+    }
+  },
+  "result": {
+    "id": "mi_storage:hazard_store",
+    "count": 1
+  }
+}

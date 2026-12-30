@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "BSB",
+    "RFR",
+    "BSB"
+  ],
+  "key": {
+    "B": {
+      "item": "mi_storage:rack_bay"
+    },
+    "S": {
+      "tag": "c:plates/steel"
+    },
+    "R": {
+      "tag": "c:rods/steel"
+    },
+    "F": {
+      "item": "mi:steel_frame"
+    }
+  },
+  "result": {
+    "id": "mi_storage:drive_in_rack",
+    "count": 1
+  }
+}

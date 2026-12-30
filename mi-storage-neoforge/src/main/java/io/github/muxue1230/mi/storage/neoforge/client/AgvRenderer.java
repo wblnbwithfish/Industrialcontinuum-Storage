@@ -8,7 +8,11 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
+import net.minecraft.client.renderer.entity.ItemRenderer;
+import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.ItemDisplayContext;
+import net.minecraft.world.item.ItemStack;
 
 /**
  * AGV 3D 多部件渲染器：低矮青白自动导引车（四驱动轮 + 暗钢底盘 + 冰白青色车壳 +
@@ -18,8 +22,11 @@ public class AgvRenderer extends EntityRenderer<AgvEntity> {
     private static final ResourceLocation TEX =
             ResourceLocation.fromNamespaceAndPath("mi_storage", "textures/entity/agv.png");
 
+    private final ItemRenderer itemRenderer;
+
     public AgvRenderer(EntityRendererProvider.Context context) {
         super(context);
+        this.itemRenderer = context.getItemRenderer();
         this.shadowRadius = 0.45F;
     }
 
@@ -59,6 +66,17 @@ public class AgvRenderer extends EntityRenderer<AgvEntity> {
         PlaceholderBoxRenderer.part(vc, pose, packedLight,  0.33F, 0.38F,  0.42F,  0.41F, 0.44F,  0.49F, 1, 1);
         PlaceholderBoxRenderer.part(vc, pose, packedLight, -0.41F, 0.38F, -0.49F, -0.33F, 0.44F, -0.42F, 1, 1);
         PlaceholderBoxRenderer.part(vc, pose, packedLight,  0.33F, 0.38F, -0.49F,  0.41F, 0.44F, -0.42F, 1, 1);
+
+        // 8. 顶部举升载货平台上的同步载货
+        ItemStack cargo = entity.clientCargo();
+        if (!cargo.isEmpty()) {
+            poseStack.pushPose();
+            poseStack.translate(0.0F, 0.62F, 0.0F);
+            poseStack.scale(0.48F, 0.48F, 0.48F);
+            itemRenderer.renderStatic(cargo, ItemDisplayContext.FIXED, packedLight, OverlayTexture.NO_OVERLAY,
+                    poseStack, buffer, entity.level(), entity.getId());
+            poseStack.popPose();
+        }
 
         poseStack.popPose();
         super.render(entity, entityYaw, partialTick, poseStack, buffer, packedLight);

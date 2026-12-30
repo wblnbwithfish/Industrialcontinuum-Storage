@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "PQP",
+    "IMI",
+    "PRP"
+  ],
+  "key": {
+    "P": {
+      "tag": "c:plates/steel"
+    },
+    "Q": {
+      "item": "minecraft:comparator"
+    },
+    "I": {
+      "item": "mi:inventory_sensor"
+    },
+    "M": {
+      "item": "mi_storage:roller"
+    },
+    "R": {
+      "item": "minecraft:redstone"
+    }
+  },
+  "result": {
+    "id": "mi_storage:weigh_scale",
+    "count": 1
+  }
+}

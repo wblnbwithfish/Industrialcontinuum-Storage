@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "SPS",
+    "PCP",
+    "SPS"
+  ],
+  "key": {
+    "S": {
+      "tag": "c:ingots/steel"
+    },
+    "P": {
+      "tag": "c:plates/steel"
+    },
+    "C": {
+      "item": "mi_storage:industrial_crate_iron"
+    }
+  },
+  "result": {
+    "id": "mi_storage:industrial_crate_steel",
+    "count": 1
+  }
+}

@@ -36,6 +36,351 @@ UNIT_TEST_DIR = ROOT / "mi-storage" / "src" / "test" / "java"
 # 托盘与物料笼走自定义 BlockEntity 掉落语义，不走方块自身战利品表
 CUSTOM_DROP_BLOCKS = {"pallet", "cage"}
 
+VERIFIED_VANILLA_ITEMS = {
+    "minecraft:oak_planks",
+    "minecraft:stick",
+    "minecraft:chest",
+    "minecraft:barrel",
+    "minecraft:hopper",
+    "minecraft:comparator",
+    "minecraft:observer",
+    "minecraft:redstone",
+    "minecraft:piston",
+    "minecraft:paper",
+    "minecraft:leather",
+    "minecraft:smooth_stone",
+    "minecraft:bricks",
+    "minecraft:iron_bars",
+    "minecraft:glass",
+    "minecraft:bucket",
+    "minecraft:ice",
+    "minecraft:packed_ice",
+    "minecraft:minecart",
+    "minecraft:chest_minecart",
+    "minecraft:iron_ingot",
+    "minecraft:copper_ingot",
+    "minecraft:gold_ingot",
+    "minecraft:quartz",
+}
+
+VERIFIED_VANILLA_TAGS = {
+    "minecraft:planks",
+    "minecraft:logs",
+    "minecraft:wool",
+}
+
+VERIFIED_MI_ITEMS = {
+    "mi:machine_casing",
+    "mi:steel_frame",
+    "mi:conveyor",
+    "mi:fast_conveyor",
+    "mi:sorter",
+    "mi:robotic_arm",
+    "mi:electric_motor",
+    "mi:gearbox",
+    "mi:insulation",
+    "mi:cooling_coil",
+    "mi:inventory_sensor",
+    "mi:level_sensor",
+    "mi:pressure_sensor",
+    "mi:control_board",
+    "mi:advanced_control_board",
+    "mi:circuit_board",
+    "mi:copper_fluid_pipe",
+    "mi:steel_fluid_pipe",
+    "mi:stainless_steel_fluid_pipe",
+    "mi:insulated_steel_fluid_pipe",
+    "mi:high_pressure_pipe",
+    "mi:industrial_glass",
+    "mi:clean_glass",
+    "mi:data_cable",
+    "mi:lv_cable",
+    "mi:mv_cable",
+    "mi:galvanized_steel_plate",
+    "mi:synthetic_rubber",
+    "mi:basic_controller",
+}
+
+VERIFIED_C_TAGS = {
+    "c:ingots/steel",
+    "c:plates/iron",
+    "c:plates/steel",
+    "c:plates/stainless_steel",
+    "c:plates/aluminum",
+    "c:plates/copper",
+    "c:plates/bronze",
+    "c:gears/steel",
+    "c:rods/steel",
+    "c:wires/copper",
+    "c:rubbers",
+    "c:plastics",
+}
+
+
+def _load_core_jar_catalog() -> tuple[set[str] | None, set[str] | None]:
+    """若 libs/industrial-continuum-neoforge-*.jar 存在，则加载其中的 mi:* 物品与 c:* 物品标签。"""
+    libs_dir = ROOT / "libs"
+    if not libs_dir.is_dir():
+        return None, None
+    jars = sorted(libs_dir.glob("industrial-continuum-neoforge-*.jar"))
+    if not jars:
+        return None, None
+    mi_items: set[str] = set()
+    c_tags: set[str] = set()
+    with zipfile.ZipFile(jars[-1], "r") as zf:
+        for name in zf.namelist():
+            if name.startswith("assets/mi/models/item/") and name.endswith(".json"):
+                mi_items.add("mi:" + name[len("assets/mi/models/item/"):-5])
+            elif name.startswith("data/c/tags/item/") and name.endswith(".json"):
+                c_tags.add("c:" + name[len("data/c/tags/item/"):-5])
+        if "assets/mi/lang/en_us.json" in zf.namelist():
+            lang = json.loads(zf.read("assets/mi/lang/en_us.json").decode("utf-8"))
+            for key in lang:
+                if key.startswith(("item.mi.", "block.mi.")):
+                    parts = key.split(".", 2)
+                    if len(parts) == 3 and "/" not in parts[2]:
+                        mi_items.add("mi:" + parts[2])
+    return mi_items, c_tags
+
+
+def _validate_item_id(
+    item_id: object,
+    context: str,
+    registered_items: set[str],
+    core_mi_items: set[str] | None,
+    errors: list[str],
+) -> bool:
+    if not isinstance(item_id, str) or ":" not in item_id:
+        errors.append(f"{context} 物品 ID 无效: {item_id!r}")
+        return False
+    ns, path = item_id.split(":", 1)
+    if not ns or not path:
+        errors.append(f"{context} 物品 ID 无效: {item_id!r}")
+        return False
+    if ns == "mi_storage":
+        if path not in registered_items:
+            errors.append(f"{context} 引用未注册 mi_storage 物品: {item_id}")
+            return False
+        return True
+    if ns == "mi":
+        if item_id not in VERIFIED_MI_ITEMS or (core_mi_items is not None and item_id not in core_mi_items):
+            errors.append(f"{context} 引用未在 Core 核验列表/JAR 中的物品: {item_id}")
+            return False
+        return True
+    if ns == "minecraft":
+        if item_id not in VERIFIED_VANILLA_ITEMS:
+            errors.append(f"{context} 引用未在原版核验白名单中的物品: {item_id}")
+            return False
+        return True
+    errors.append(f"{context} 引用未核验命名空间物品: {item_id}")
+    return False
+
+
+def _validate_ingredient_obj(
+    ing: object,
+    context: str,
+    registered_items: set[str],
+    core_mi_items: set[str] | None,
+    core_c_tags: set[str] | None,
+    errors: list[str],
+) -> None:
+    if not isinstance(ing, dict):
+        errors.append(f"{context} 配方原料必须为对象: {ing!r}")
+        return
+    has_item = "item" in ing
+    has_tag = "tag" in ing
+    if has_item == has_tag or set(ing.keys()) - {"item", "tag"}:
+        errors.append(f"{context} 配方原料必须仅包含 item 或 tag 之一: {ing!r}")
+        return
+    if has_item:
+        _validate_item_id(ing["item"], context, registered_items, core_mi_items, errors)
+        return
+    tag_id = ing["tag"]
+    if not isinstance(tag_id, str) or ":" not in tag_id:
+        errors.append(f"{context} 标签 ID 无效: {tag_id!r}")
+        return
+    ns, _ = tag_id.split(":", 1)
+    if ns == "c":
+        if tag_id not in VERIFIED_C_TAGS or (core_c_tags is not None and tag_id not in core_c_tags):
+            errors.append(f"{context} 引用未在 Core 核验列表/JAR 中的 c:* 标签: #{tag_id}")
+    elif ns == "minecraft":
+        if tag_id not in VERIFIED_VANILLA_TAGS:
+            errors.append(f"{context} 引用未在原版核验白名单中的标签: #{tag_id}")
+    else:
+        errors.append(f"{context} 引用未核验命名空间标签: #{tag_id}")
+
+
+_LANG_PLACEHOLDER_RE = re.compile(r"%%|(%(?:\d+\$)?[sd])")
+
+
+def _extract_lang_placeholders(text: str) -> list[str]:
+    return [m.group(1) for m in _LANG_PLACEHOLDER_RE.finditer(text) if m.group(1)]
+
+
+def _check_lang_placeholders(
+    en: dict[str, object],
+    zh: dict[str, object],
+    context: str,
+    errors: list[str],
+) -> None:
+    for key in sorted(set(en) & set(zh)):
+        ev = en[key]
+        zv = zh[key]
+        if isinstance(ev, str) and isinstance(zv, str):
+            ep = _extract_lang_placeholders(ev)
+            zp = _extract_lang_placeholders(zv)
+            if ep != zp:
+                errors.append(f"{context} 语言键占位符不一致 {key}: en_us={ep}, zh_cn={zp}")
+
+
+def _extract_recipe_mi_storage_deps(rdata: dict) -> set[str]:
+    deps: set[str] = set()
+    rtype = rdata.get("type")
+    ingredients: list[object] = []
+    if rtype == "minecraft:crafting_shaped":
+        key = rdata.get("key")
+        if isinstance(key, dict):
+            ingredients.extend(key.values())
+    elif rtype == "minecraft:crafting_shapeless":
+        ings = rdata.get("ingredients")
+        if isinstance(ings, list):
+            ingredients.extend(ings)
+    for ing in ingredients:
+        if isinstance(ing, dict):
+            item_id = ing.get("item")
+            if isinstance(item_id, str) and item_id.startswith("mi_storage:"):
+                deps.add(item_id.split(":", 1)[1])
+    return deps
+
+
+def _check_recipe_graph_grounded(
+    recipes_by_result: dict[str, list[set[str]]],
+    context: str,
+    errors: list[str],
+) -> None:
+    grounded: set[str] = set()
+    changed = True
+    while changed:
+        changed = False
+        for item_id, dep_sets in recipes_by_result.items():
+            if item_id in grounded:
+                continue
+            if any(deps <= grounded for deps in dep_sets):
+                grounded.add(item_id)
+                changed = True
+    for ungrounded in sorted(set(recipes_by_result) - grounded):
+        errors.append(f"{context} 合成配方存在循环依赖（无法从外部原料合成）: mi_storage:{ungrounded}")
+
+
+def _validate_recipe_payload(
+    rdata: object,
+    rrel: object,
+    registered_items: set[str],
+    core_mi_items: set[str] | None,
+    core_c_tags: set[str] | None,
+    errors: list[str],
+) -> str | None:
+    if not isinstance(rdata, dict):
+        errors.append(f"[recipe] {rrel} 根对象必须为 JSON Object")
+        return None
+    rtype = rdata.get("type")
+    if rtype not in {"minecraft:crafting_shaped", "minecraft:crafting_shapeless"}:
+        errors.append(f"[recipe] {rrel} type 非法: {rtype!r}")
+
+    result = rdata.get("result")
+    result_short: str | None = None
+    if not isinstance(result, dict):
+        errors.append(f"[recipe] {rrel} 缺少 result 对象")
+    else:
+        rid = result.get("id")
+        rcount = result.get("count")
+        if not isinstance(rid, str) or not rid.startswith("mi_storage:") or rid.split(":", 1)[1] not in registered_items:
+            errors.append(f"[recipe] {rrel} result.id 未指向已注册 mi_storage 物品: {rid!r}")
+        else:
+            result_short = rid.split(":", 1)[1]
+        if isinstance(rcount, bool) or not isinstance(rcount, int) or rcount < 1:
+            errors.append(f"[recipe] {rrel} result.count 必须为 >= 1 的整数: {rcount!r}")
+
+    if rtype == "minecraft:crafting_shaped":
+        pattern = rdata.get("pattern")
+        key = rdata.get("key")
+        used_syms: set[str] = set()
+        if not isinstance(pattern, list) or not (1 <= len(pattern) <= 3):
+            errors.append(f"[recipe] {rrel} shaped pattern 须为 1..3 行列表")
+        else:
+            widths = set()
+            for row in pattern:
+                if not isinstance(row, str) or not (1 <= len(row) <= 3):
+                    errors.append(f"[recipe] {rrel} shaped pattern 行无效: {row!r}")
+                else:
+                    widths.add(len(row))
+                    used_syms.update(ch for ch in row if ch != " ")
+            if len(widths) > 1:
+                errors.append(f"[recipe] {rrel} shaped pattern 各行长度不一致: {pattern!r}")
+            if not used_syms:
+                errors.append(f"[recipe] {rrel} shaped pattern 不含任何原料符号")
+        if not isinstance(key, dict) or not key:
+            errors.append(f"[recipe] {rrel} shaped 缺少 key 映射")
+        else:
+            for sym in sorted(used_syms):
+                if sym not in key:
+                    errors.append(f"[recipe] {rrel} pattern 符号 {sym!r} 未在 key 中定义")
+            for sym, ing in key.items():
+                if not isinstance(sym, str) or len(sym) != 1 or sym == " ":
+                    errors.append(f"[recipe] {rrel} key 符号非法: {sym!r}")
+                if sym not in used_syms:
+                    errors.append(f"[recipe] {rrel} key 符号 {sym!r} 未在 pattern 中使用")
+                _validate_ingredient_obj(ing, f"[recipe] {rrel} key[{sym!r}]", registered_items, core_mi_items, core_c_tags, errors)
+    elif rtype == "minecraft:crafting_shapeless":
+        ingredients = rdata.get("ingredients")
+        if not isinstance(ingredients, list) or not (1 <= len(ingredients) <= 9):
+            errors.append(f"[recipe] {rrel} shapeless ingredients 须为 1..9 个元素")
+        else:
+            for idx, ing in enumerate(ingredients):
+                _validate_ingredient_obj(ing, f"[recipe] {rrel} ingredients[{idx}]", registered_items, core_mi_items, core_c_tags, errors)
+
+    return result_short
+
+
+def _validate_research_payload(
+    rdata: object,
+    rrel: object,
+    registered_items: set[str],
+    core_mi_items: set[str] | None,
+    errors: list[str],
+) -> set[str]:
+    unlocked: set[str] = set()
+    if not isinstance(rdata, dict):
+        errors.append(f"[research] {rrel} 根对象必须为 JSON Object")
+        return unlocked
+    field = rdata.get("field")
+    if not isinstance(field, str) or not field.strip():
+        errors.append(f"[research] {rrel} 缺少有效 field 字段")
+    icon = rdata.get("icon")
+    if not isinstance(icon, str) or not icon.startswith("mi_storage:") or icon.split(":", 1)[1] not in registered_items:
+        errors.append(f"[research] {rrel} icon 未指向已注册 mi_storage 物品/方块: {icon!r}")
+    unlocks = rdata.get("unlocks")
+    if not isinstance(unlocks, list) or not unlocks:
+        errors.append(f"[research] {rrel} unlocks 为空")
+    else:
+        for u in unlocks:
+            if not isinstance(u, str) or not u.startswith("mi_storage:") or u.split(":", 1)[1] not in registered_items:
+                errors.append(f"[research] {rrel} unlocks 引用未注册 mi_storage 物品/方块: {u!r}")
+            else:
+                unlocked.add(u.split(":", 1)[1])
+    if "sample" in rdata:
+        _validate_item_id(rdata["sample"], f"[research] {rrel} sample", registered_items, core_mi_items, errors)
+    if "trial" in rdata:
+        trial = rdata["trial"]
+        if not isinstance(trial, dict) or not (1 <= len(trial) <= 9):
+            errors.append(f"[research] {rrel} trial 须为含 1..9 项的对象")
+        else:
+            for item_id, count in trial.items():
+                _validate_item_id(item_id, f"[research] {rrel} trial", registered_items, core_mi_items, errors)
+                if isinstance(count, bool) or not isinstance(count, int) or not (1 <= count <= 21):
+                    errors.append(f"[research] {rrel} trial[{item_id!r}] 数量须为 1..21 整数: {count!r}")
+    return unlocked
+
 
 def check_balance_non_doc(errors: list[str]) -> None:
     """复核 tools/balance.json 与 Java 常量、配置及生成的 JSON（文档 docs/MANUAL.md 除外）。"""
@@ -94,6 +439,13 @@ def check_architecture_boundaries(errors: list[str]) -> None:
                 if java_file == entrypoint_file and m.group(0).strip().endswith(".MiStorageClient;"):
                     continue
                 errors.append(f"[server-safety] 非 client 包禁止 import 客户端类: {rel}: {m.group(0).strip()}")
+        # 任何重写 handleUpdateTag 的 BlockEntity 必须同时重写 onDataPacket，防止增量数据包走 loadAdditional 覆盖持久状态
+        if (
+            re.search(r"\bclass\s+\w+\s+extends\s+\w*BlockEntity\b", text)
+            and re.search(r"\bvoid\s+handleUpdateTag\s*\(", text)
+            and not re.search(r"\bvoid\s+onDataPacket\s*\(", text)
+        ):
+            errors.append(f"[sync] BlockEntity 重写了 handleUpdateTag 但未重写 onDataPacket: {rel}")
 
     # 客户端 Screen / Renderer 与网络 Payload 注册闭环校验（服务端 GameTest 不会跑客户端注册）
     menus_src = (neoforge_java_root / "MiStorageMenus.java").read_text(encoding="utf-8")
@@ -318,6 +670,7 @@ def check_resources_and_assets(errors: list[str]) -> None:
         for k, v in table.items():
             if not isinstance(v, str) or not v.strip():
                 errors.append(f"[lang] {lang_name} 键值为空: {k}")
+    _check_lang_placeholders(en, zh, "[lang]", errors)
 
     # 5. 已注册方块 / 独立物品 / 实体 / 方块实体注册完整性与资产完整性
     blocks, standalone_items, entities, block_const_to_id, registered_items = _extract_registered_ids()
@@ -439,27 +792,46 @@ def check_resources_and_assets(errors: list[str]) -> None:
                                         if ch not in allowed_syms:
                                             errors.append(f"[structure] {srel} segment 含未定义符号 {ch!r}")
 
-    # 7. 研究 JSON (data/mi_storage/mi/research/*.json) 图标与解锁条目校验
+    # 7. 研究 JSON (data/mi_storage/mi/research/*.json) 校验与全物品覆盖
+    core_mi_items, core_c_tags = _load_core_jar_catalog()
     research_dir = DATA_ROOT / "mi" / "research"
     research_files = sorted(research_dir.glob("*.json")) if research_dir.is_dir() else []
     if not research_files:
         errors.append("[research] 未找到任何研究 JSON")
     all_registered_items = blocks | registered_items
+    researched_items: set[str] = set()
     for rf in research_files:
+        topic = rf.stem
+        for rkey in (f"research.mi_storage.{topic}", f"research.mi_storage.{topic}.desc"):
+            if rkey not in en or rkey not in zh:
+                errors.append(f"[research] 缺少语言键: {rkey}")
         rdata = parsed_json.get(rf)
         rrel = rf.relative_to(ROOT)
-        if not isinstance(rdata, dict):
+        if rdata is None:
             continue
-        icon = rdata.get("icon")
-        if not isinstance(icon, str) or not icon.startswith("mi_storage:") or icon.split(":", 1)[1] not in all_registered_items:
-            errors.append(f"[research] {rrel} icon 未指向已注册 mi_storage 物品/方块: {icon!r}")
-        unlocks = rdata.get("unlocks")
-        if not isinstance(unlocks, list) or not unlocks:
-            errors.append(f"[research] {rrel} unlocks 为空")
-        else:
-            for u in unlocks:
-                if not isinstance(u, str) or not u.startswith("mi_storage:") or u.split(":", 1)[1] not in all_registered_items:
-                    errors.append(f"[research] {rrel} unlocks 引用未注册 mi_storage 物品/方块: {u!r}")
+        researched_items |= _validate_research_payload(rdata, rrel, all_registered_items, core_mi_items, errors)
+    for iid in sorted(registered_items - researched_items):
+        errors.append(f"[research] 注册物品未在任何研究主题 unlocks 中出现: mi_storage:{iid}")
+
+    # 8. 合成配方 JSON (data/mi_storage/recipe/**/*.json) 校验与全物品覆盖
+    recipe_dir = DATA_ROOT / "recipe"
+    recipe_files = sorted(recipe_dir.rglob("*.json")) if recipe_dir.is_dir() else []
+    if not recipe_files:
+        errors.append("[recipe] 未找到任何合成配方 JSON")
+    crafted_items: set[str] = set()
+    recipes_by_result: dict[str, list[set[str]]] = {}
+    for rcf in recipe_files:
+        rdata = parsed_json.get(rcf)
+        rrel = rcf.relative_to(ROOT)
+        if rdata is None:
+            continue
+        result_short = _validate_recipe_payload(rdata, rrel, all_registered_items, core_mi_items, core_c_tags, errors)
+        if result_short is not None and isinstance(rdata, dict):
+            crafted_items.add(result_short)
+            recipes_by_result.setdefault(result_short, []).append(_extract_recipe_mi_storage_deps(rdata))
+    for iid in sorted(registered_items - crafted_items):
+        errors.append(f"[recipe] 注册物品缺少合成配方: mi_storage:{iid}")
+    _check_recipe_graph_grounded(recipes_by_result, "[recipe]", errors)
 
 
 def run_static_checks() -> int:
@@ -475,10 +847,13 @@ def run_static_checks() -> int:
             print(f"  - {err}")
         return 1
 
-    blocks, standalone_items, entities, _, _ = _extract_registered_ids()
+    blocks, standalone_items, entities, _, registered_items = _extract_registered_ids()
+    recipe_count = len(list((DATA_ROOT / "recipe").rglob("*.json"))) if (DATA_ROOT / "recipe").is_dir() else 0
+    research_count = len(list((DATA_ROOT / "mi" / "research").glob("*.json"))) if (DATA_ROOT / "mi" / "research").is_dir() else 0
     print(
         f"静态检查通过: balance/配置/生成JSON一致, 架构边界干净, "
-        f"{len(blocks)} 方块 + {len(standalone_items)} 独立物品 + {len(entities)} 实体资产与双语完整"
+        f"{len(blocks)} 方块 + {len(standalone_items)} 独立物品 ({len(registered_items)} 注册物品) + {len(entities)} 实体资产完整, "
+        f"{recipe_count} 配方 + {research_count} 研究主题覆盖 100%"
     )
     return 0
 
@@ -593,7 +968,7 @@ def check_jar(jar_arg: Path) -> int:
             "data/minecraft/tags/block/mineable/pickaxe.json",
             "data/minecraft/tags/block/mineable/axe.json",
         ]
-        blocks, standalone_items, entities, _, _ = _extract_registered_ids()
+        blocks, standalone_items, entities, _, registered_items = _extract_registered_ids()
         for bid in sorted(blocks):
             required_entries.append(f"assets/mi_storage/blockstates/{bid}.json")
             required_entries.append(f"assets/mi_storage/models/block/{bid}.json")
@@ -608,10 +983,58 @@ def check_jar(jar_arg: Path) -> int:
             required_entries.append(f"data/mi_storage/mi/research/{rf.name}")
         for sf in sorted((DATA_ROOT / "mi" / "structure").glob("*.json")):
             required_entries.append(f"data/mi_storage/mi/structure/{sf.name}")
+        if (DATA_ROOT / "recipe").is_dir():
+            for rcf in sorted((DATA_ROOT / "recipe").rglob("*.json")):
+                required_entries.append(rcf.relative_to(RES_ROOT).as_posix())
 
         for entry in required_entries:
             if entry not in names:
                 errors.append(f"发布 JAR 缺少必要条目: {entry}")
+
+        jar_en: dict[str, object] = {}
+        jar_zh: dict[str, object] = {}
+        if "assets/mi_storage/lang/en_us.json" in names:
+            jar_en = json.loads(zf.read("assets/mi_storage/lang/en_us.json").decode("utf-8"))
+        if "assets/mi_storage/lang/zh_cn.json" in names:
+            jar_zh = json.loads(zf.read("assets/mi_storage/lang/zh_cn.json").decode("utf-8"))
+        if isinstance(jar_en, dict) and isinstance(jar_zh, dict) and jar_en and jar_zh:
+            _check_lang_placeholders(jar_en, jar_zh, "发布 JAR", errors)
+
+        # 校验发布 JAR 内的配方与研究 JSON 合法且覆盖 100% 注册物品
+        core_mi_items, core_c_tags = _load_core_jar_catalog()
+        all_registered_items = blocks | registered_items
+        jar_crafted: set[str] = set()
+        jar_recipes_by_result: dict[str, list[set[str]]] = {}
+        jar_researched: set[str] = set()
+        for entry in sorted(names):
+            if entry.startswith("data/mi_storage/recipe/") and entry.endswith(".json"):
+                try:
+                    rdata = json.loads(zf.read(entry).decode("utf-8"))
+                except Exception as exc:
+                    errors.append(f"发布 JAR 配方解析失败 {entry}: {exc}")
+                    continue
+                res = _validate_recipe_payload(rdata, entry, all_registered_items, core_mi_items, core_c_tags, errors)
+                if res is not None and isinstance(rdata, dict):
+                    jar_crafted.add(res)
+                    jar_recipes_by_result.setdefault(res, []).append(_extract_recipe_mi_storage_deps(rdata))
+            elif entry.startswith("data/mi_storage/mi/research/") and entry.endswith(".json"):
+                topic = Path(entry).stem
+                for rkey in (f"research.mi_storage.{topic}", f"research.mi_storage.{topic}.desc"):
+                    if not isinstance(jar_en.get(rkey), str) or not jar_en[rkey].strip():
+                        errors.append(f"发布 JAR en_us.json 缺少研究语言键: {rkey}")
+                    if not isinstance(jar_zh.get(rkey), str) or not jar_zh[rkey].strip():
+                        errors.append(f"发布 JAR zh_cn.json 缺少研究语言键: {rkey}")
+                try:
+                    rdata = json.loads(zf.read(entry).decode("utf-8"))
+                except Exception as exc:
+                    errors.append(f"发布 JAR 研究主题解析失败 {entry}: {exc}")
+                    continue
+                jar_researched |= _validate_research_payload(rdata, entry, all_registered_items, core_mi_items, errors)
+        for iid in sorted(registered_items - jar_crafted):
+            errors.append(f"发布 JAR 缺少合成配方: mi_storage:{iid}")
+        _check_recipe_graph_grounded(jar_recipes_by_result, "发布 JAR", errors)
+        for iid in sorted(registered_items - jar_researched):
+            errors.append(f"发布 JAR 研究解锁缺少物品: mi_storage:{iid}")
 
         # 校验证书 JAR 内的 mineable 标签覆盖全部注册方块
         jar_mineable: set[str] = set()

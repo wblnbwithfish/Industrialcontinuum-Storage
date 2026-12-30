@@ -1,0 +1,16 @@
+{
+  "field": "mobility",
+  "icon": "mi_storage:forklift_spawn_egg",
+  "unlocks": [
+    "mi_storage:forklift_spawn_egg",
+    "mi_storage:guide_marker",
+    "mi_storage:agv_spawn_egg"
+  ],
+  "sample": "mi:electric_motor",
+  "trial": {
+    "mi:electric_motor": 2,
+    "mi:synthetic_rubber": 4,
+    "mi:control_board": 1,
+    "mi:data_cable": 4
+  }
+}

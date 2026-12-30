@@ -1,0 +1,18 @@
+{
+  "field": "bulk_handling",
+  "icon": "mi_storage:bulk_silo",
+  "unlocks": [
+    "mi_storage:silo",
+    "mi_storage:vibrator",
+    "mi_storage:yard_stake",
+    "mi_storage:bulk_silo",
+    "mi_storage:silo_shell"
+  ],
+  "sample": "mi:galvanized_steel_plate",
+  "trial": {
+    "mi:galvanized_steel_plate": 4,
+    "minecraft:barrel": 2,
+    "minecraft:hopper": 2,
+    "mi:electric_motor": 1
+  }
+}

@@ -12,10 +12,17 @@ import io.github.muxue1230.mi.storage.neoforge.MiStorageConfig;
 import io.github.muxue1230.mi.storage.neoforge.tank.TankDropSink;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.Connection;
+import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.Fluid;
+import net.minecraft.world.level.material.Fluids;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Locale;
 
@@ -28,10 +35,21 @@ import java.util.Locale;
 public class CryoTankBlockEntity extends BlockEntity implements FluidEndpoint, ControlPoint, DataPointProvider {
     private static final String TAG_TANK = "tank";
     private static final String TAG_LABEL = "label";
+    private static final String TAG_DISPLAY_FLUID = "DisplayFluid";
+    private static final String TAG_DISPLAY_FILL = "DisplayFill";
 
     private final CryoTank tank;
     private String label = "";
     private boolean contentsDropped;
+
+    /** 仅客户端渲染用的瞬态显示字段（永不写入磁盘存档）。 */
+    @Nullable
+    private ResourceLocation displayFluidId;
+    private float displayFill;
+
+    /** 服务端节流缓存：仅当清空、流体变化或 1% 液位桶变化时才同步客户端。 */
+    private Fluid lastSyncedFluid = Fluids.EMPTY;
+    private int lastSyncedFillBucket = -1;
 
     public CryoTankBlockEntity(BlockPos pos, BlockState state) {
         super(MiStorageBlockEntities.CRYO_TANK.get(), pos, state);
@@ -41,6 +59,37 @@ public class CryoTankBlockEntity extends BlockEntity implements FluidEndpoint, C
 
     public CryoTank tank() {
         return tank;
+    }
+
+    @Nullable
+    public ResourceLocation displayFluidId() {
+        return displayFluidId;
+    }
+
+    public float displayFill() {
+        return displayFill;
+    }
+
+    private float currentFill() {
+        return tank.capacity() <= 0 ? 0.0F
+                : Math.min(1.0F, Math.max(0.0F, tank.amount() / (float) tank.capacity()));
+    }
+
+    private void snapshotSyncedState() {
+        lastSyncedFluid = tank.isEmpty() ? Fluids.EMPTY : tank.stored().fluid();
+        lastSyncedFillBucket = tank.isEmpty() ? -1 : Math.round(currentFill() * 100.0F);
+    }
+
+    private void syncIfDisplayChanged() {
+        Fluid currentFluid = tank.isEmpty() ? Fluids.EMPTY : tank.stored().fluid();
+        int bucket = tank.isEmpty() ? -1 : Math.round(currentFill() * 100.0F);
+        if (currentFluid != lastSyncedFluid || bucket != lastSyncedFillBucket) {
+            lastSyncedFluid = currentFluid;
+            lastSyncedFillBucket = bucket;
+            if (level != null && !level.isClientSide) {
+                level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 3);
+            }
+        }
     }
 
     /** 标记内容已处理（创造模式破坏不外泄流体时调用）。 */
@@ -59,6 +108,7 @@ public class CryoTankBlockEntity extends BlockEntity implements FluidEndpoint, C
         }
         tank.dismantle(TankDropSink.liquid(level, pos));
         setChanged();
+        syncIfDisplayChanged();
         return true;
     }
 
@@ -66,6 +116,7 @@ public class CryoTankBlockEntity extends BlockEntity implements FluidEndpoint, C
     public static void serverTick(Level level, BlockPos pos, BlockState state, CryoTankBlockEntity be) {
         if (be.tank.tick() > 0) {
             be.setChanged();
+            be.syncIfDisplayChanged();
         }
     }
 
@@ -81,6 +132,7 @@ public class CryoTankBlockEntity extends BlockEntity implements FluidEndpoint, C
         TemperedFluid out = tank.take(maxAmount);
         if (!out.isEmpty()) {
             setChanged();
+            syncIfDisplayChanged();
         }
         return out;
     }
@@ -91,6 +143,9 @@ public class CryoTankBlockEntity extends BlockEntity implements FluidEndpoint, C
         long accepted = tank.receive(incoming, simulate);
         if (!simulate && (accepted > 0 || tank.overflowed() != beforeOverflow)) {
             setChanged();
+            if (accepted > 0) {
+                syncIfDisplayChanged();
+            }
         }
         return accepted;
     }
@@ -156,7 +211,51 @@ public class CryoTankBlockEntity extends BlockEntity implements FluidEndpoint, C
     @Override
     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
-        label = tag.getString(TAG_LABEL);
-        tank.loadKeepingOverflow(tag.getCompound(TAG_TANK));
+        if (tag.contains(TAG_LABEL)) {
+            label = tag.getString(TAG_LABEL);
+        } else if (tag.contains(TAG_TANK)) {
+            label = "";
+        }
+        if (tag.contains(TAG_TANK)) {
+            tank.loadKeepingOverflow(tag.getCompound(TAG_TANK));
+        }
+        snapshotSyncedState();
+    }
+
+    // ---------------- 客户端同步（节流液位摘要） ----------------
+
+    @Override
+    public ClientboundBlockEntityDataPacket getUpdatePacket() {
+        return ClientboundBlockEntityDataPacket.create(this);
+    }
+
+    @Override
+    public void onDataPacket(Connection net, ClientboundBlockEntityDataPacket pkt,
+                             HolderLookup.Provider lookupProvider) {
+        CompoundTag tag = pkt.getTag();
+        if (tag != null) {
+            handleUpdateTag(tag, lookupProvider);
+        }
+    }
+
+    @Override
+    public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
+        CompoundTag tag = new CompoundTag();
+        TemperedFluid stored = tank.stored();
+        if (!stored.isEmpty() && stored.fluid() != Fluids.EMPTY) {
+            tag.putString(TAG_DISPLAY_FLUID, BuiltInRegistries.FLUID.getKey(stored.fluid()).toString());
+        }
+        tag.putFloat(TAG_DISPLAY_FILL, currentFill());
+        return tag;
+    }
+
+    @Override
+    public void handleUpdateTag(CompoundTag tag, HolderLookup.Provider lookupProvider) {
+        displayFluidId = tag.contains(TAG_DISPLAY_FLUID)
+                ? ResourceLocation.tryParse(tag.getString(TAG_DISPLAY_FLUID))
+                : null;
+        displayFill = tag.contains(TAG_DISPLAY_FILL)
+                ? Math.min(1.0F, Math.max(0.0F, tag.getFloat(TAG_DISPLAY_FILL)))
+                : 0.0F;
     }
 }

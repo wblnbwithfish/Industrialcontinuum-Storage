@@ -1,10 +1,17 @@
 {
   "field": "bulk_handling",
-  "icon": "mi_storage:cage",
+  "icon": "mi_storage:industrial_crate_steel",
   "unlocks": [
+    "mi_storage:industrial_crate_steel",
     "mi_storage:industrial_crate_stainless",
     "mi_storage:rack_controller",
-    "mi_storage:rack_bay",
-    "mi_storage:access_port"
-  ]
+    "mi_storage:rack_bay"
+  ],
+  "sample": "mi:steel_frame",
+  "trial": {
+    "mi:steel_frame": 2,
+    "mi:basic_controller": 1,
+    "mi:inventory_sensor": 1,
+    "minecraft:chest": 2
+  }
 }

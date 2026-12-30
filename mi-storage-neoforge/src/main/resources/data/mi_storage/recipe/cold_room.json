@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "PCP",
+    "IBI",
+    "PLP"
+  ],
+  "key": {
+    "P": {
+      "item": "mi_storage:cold_panel"
+    },
+    "C": {
+      "item": "mi:cooling_coil"
+    },
+    "I": {
+      "item": "mi:insulation"
+    },
+    "B": {
+      "item": "mi:basic_controller"
+    },
+    "L": {
+      "item": "mi:level_sensor"
+    }
+  },
+  "result": {
+    "id": "mi_storage:cold_room",
+    "count": 1
+  }
+}

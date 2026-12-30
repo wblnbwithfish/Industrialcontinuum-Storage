@@ -1,0 +1,30 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "SGS",
+    "ADA",
+    "SMS"
+  ],
+  "key": {
+    "S": {
+      "tag": "c:plates/stainless_steel"
+    },
+    "G": {
+      "item": "mi:gearbox"
+    },
+    "A": {
+      "item": "mi_storage:asrs_single"
+    },
+    "D": {
+      "item": "mi:data_cable"
+    },
+    "M": {
+      "item": "mi:mv_cable"
+    }
+  },
+  "result": {
+    "id": "mi_storage:asrs_double",
+    "count": 1
+  }
+}

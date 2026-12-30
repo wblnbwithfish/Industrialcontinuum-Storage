@@ -20,14 +20,19 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.Connection;
+import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.UUID;
 import java.util.function.Predicate;
 
 /**
@@ -49,6 +54,8 @@ public class SorterBlockEntity extends BlockEntity implements ItemEndpoint, Cont
     private static final String TAG_PROGRESS = "progress";
     private static final String TAG_RULES = "rules";
     private static final String TAG_LABEL = "label";
+    private static final String TAG_DISPLAY_ITEM = "DisplayItem";
+    private static final String TAG_DISPLAY_FILL = "DisplayFill";
 
     public static final int FACE_STRAIGHT = 0;
     public static final int FACE_LEFT = 1;
@@ -61,6 +68,11 @@ public class SorterBlockEntity extends BlockEntity implements ItemEndpoint, Cont
     private String label = "";
     /** 内容是否已处理，避免 playerWillDestroy 与 onRemove 双掉（或创造模式误掉）。 */
     private boolean contentsDropped;
+
+    /** 仅客户端渲染用的瞬态显示字段（永不写入磁盘存档）。 */
+    @Nullable
+    private ResourceLocation displayItemId;
+    private float displayFill;
 
     public SorterBlockEntity(BlockPos pos, BlockState state) {
         super(MiStorageBlockEntities.SORTER.get(), pos, state);
@@ -83,6 +95,15 @@ public class SorterBlockEntity extends BlockEntity implements ItemEndpoint, Cont
 
     public Direction facing() {
         return getBlockState().getValue(HorizontalDirectionalBlock.FACING);
+    }
+
+    @Nullable
+    public ResourceLocation displayItemId() {
+        return displayItemId;
+    }
+
+    public float displayFill() {
+        return displayFill;
     }
 
     // ---------------- 规则 ----------------
@@ -158,6 +179,7 @@ public class SorterBlockEntity extends BlockEntity implements ItemEndpoint, Cont
             unit = stack.copyWithCount(1);
             progress = 0;
             setChanged();
+            syncToClient();
         }
         ItemStack leftover = stack.copy();
         leftover.shrink(1);
@@ -174,6 +196,7 @@ public class SorterBlockEntity extends BlockEntity implements ItemEndpoint, Cont
             unit = null;
             progress = 0;
             setChanged();
+            syncToClient();
         }
         return out;
     }
@@ -200,8 +223,16 @@ public class SorterBlockEntity extends BlockEntity implements ItemEndpoint, Cont
             unit = null;
             progress = 0.0D;
             setChanged();
+            syncToClient();
         }
         // 推不动就 hold：progress 封顶 1.0，单元留在槽里
+    }
+
+    /** 客户端轻量推进：仅在有货时递增本地 progress，避免服务端每 tick 发包。 */
+    public void clientTick() {
+        if (unit != null && progress < 1.0D) {
+            progress = Math.min(1.0D, progress + MiStorageConfig.sorterBlocksPerTick());
+        }
     }
 
     private boolean tryPushForward(ServerLevel level) {
@@ -249,6 +280,7 @@ public class SorterBlockEntity extends BlockEntity implements ItemEndpoint, Cont
         unit = null;
         progress = 0.0D;
         setChanged();
+        syncToClient();
     }
 
     // ---------------- DataLabeled / DataPointProvider ----------------
@@ -303,27 +335,97 @@ public class SorterBlockEntity extends BlockEntity implements ItemEndpoint, Cont
     @Override
     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
-        unit = tag.contains(TAG_UNIT) ? ItemStack.parseOptional(registries, tag.getCompound(TAG_UNIT)) : null;
-        if (unit != null && unit.isEmpty()) {
+        if (tag.contains(TAG_UNIT)) {
+            unit = ItemStack.parseOptional(registries, tag.getCompound(TAG_UNIT));
+            if (unit != null && unit.isEmpty()) {
+                unit = null;
+            }
+        } else if (tag.contains(TAG_RULES) || tag.contains(TAG_PROGRESS)) {
             unit = null;
         }
-        progress = tag.getDouble(TAG_PROGRESS);
-        ListTag ruleTag = tag.getList(TAG_RULES, Tag.TAG_STRING);
-        for (int i = 0; i < 3 && i < ruleTag.size(); i++) {
-            rules[i] = ruleTag.getString(i);
+        if (tag.contains(TAG_PROGRESS)) {
+            progress = tag.getDouble(TAG_PROGRESS);
         }
-        label = tag.getString(TAG_LABEL);
+        if (tag.contains(TAG_RULES, Tag.TAG_LIST)) {
+            ListTag ruleTag = tag.getList(TAG_RULES, Tag.TAG_STRING);
+            for (int i = 0; i < 3 && i < ruleTag.size(); i++) {
+                rules[i] = ruleTag.getString(i);
+            }
+        }
+        if (tag.contains(TAG_LABEL)) {
+            label = tag.getString(TAG_LABEL);
+        }
     }
 
-    // ---------------- 客户端同步（规则/标签供 GUI 显示） ----------------
+    // ---------------- 客户端同步（规则/标签/货物供 GUI 与世界渲染） ----------------
 
     @Override
-    public net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket getUpdatePacket() {
-        return net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket.create(this);
+    public ClientboundBlockEntityDataPacket getUpdatePacket() {
+        return ClientboundBlockEntityDataPacket.create(this);
+    }
+
+    @Override
+    public void onDataPacket(Connection net, ClientboundBlockEntityDataPacket pkt,
+                             HolderLookup.Provider lookupProvider) {
+        CompoundTag tag = pkt.getTag();
+        if (tag != null) {
+            handleUpdateTag(tag, lookupProvider);
+        }
     }
 
     @Override
     public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
-        return saveWithoutMetadata(registries);
+        CompoundTag tag = new CompoundTag();
+        if (unit != null && !unit.isEmpty()) {
+            tag.put(TAG_UNIT, unit.save(registries));
+        }
+        tag.putDouble(TAG_PROGRESS, progress);
+        ListTag ruleTag = new ListTag();
+        for (String rule : rules) {
+            ruleTag.add(StringTag.valueOf(rule));
+        }
+        tag.put(TAG_RULES, ruleTag);
+        if (!label.isEmpty()) {
+            tag.putString(TAG_LABEL, label);
+        }
+        writeDisplayFields(tag);
+        return tag;
+    }
+
+    @Override
+    public void handleUpdateTag(CompoundTag tag, HolderLookup.Provider lookupProvider) {
+        unit = tag.contains(TAG_UNIT) ? ItemStack.parseOptional(lookupProvider, tag.getCompound(TAG_UNIT)) : null;
+        if (unit != null && unit.isEmpty()) {
+            unit = null;
+        }
+        progress = tag.contains(TAG_PROGRESS) ? tag.getDouble(TAG_PROGRESS) : 0.0D;
+        if (tag.contains(TAG_RULES, Tag.TAG_LIST)) {
+            ListTag ruleTag = tag.getList(TAG_RULES, Tag.TAG_STRING);
+            for (int i = 0; i < 3 && i < ruleTag.size(); i++) {
+                rules[i] = ruleTag.getString(i);
+            }
+        }
+        this.label = tag.contains(TAG_LABEL) ? tag.getString(TAG_LABEL) : "";
+        displayItemId = tag.contains(TAG_DISPLAY_ITEM)
+                ? ResourceLocation.tryParse(tag.getString(TAG_DISPLAY_ITEM))
+                : null;
+        displayFill = tag.contains(TAG_DISPLAY_FILL)
+                ? Math.min(1.0F, Math.max(0.0F, tag.getFloat(TAG_DISPLAY_FILL)))
+                : 0.0F;
+    }
+
+    private void writeDisplayFields(CompoundTag tag) {
+        if (unit != null && !unit.isEmpty() && level instanceof ServerLevel serverLevel) {
+            UUID id = PalletItem.palletId(unit);
+            PalletRecord rec = id == null ? null : PalletRegistry.get(serverLevel).get(id);
+            if (rec != null && rec.count() > 0 && rec.item() != null && rec.item() != Items.AIR) {
+                tag.putString(TAG_DISPLAY_ITEM, BuiltInRegistries.ITEM.getKey(rec.item()).toString());
+                int cap = Math.max(1, rec.effectiveCapacityStacks()
+                        * Math.max(1, new ItemStack(rec.item()).getMaxStackSize()));
+                tag.putFloat(TAG_DISPLAY_FILL, Math.min(1.0F, Math.max(0.0F, rec.count() / (float) cap)));
+                return;
+            }
+        }
+        tag.putFloat(TAG_DISPLAY_FILL, 0.0F);
     }
 }

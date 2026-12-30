@@ -1,0 +1,14 @@
+{
+  "field": "high_density",
+  "icon": "mi_storage:drive_in_rack",
+  "unlocks": [
+    "mi_storage:drive_in_rack",
+    "mi_storage:gravity_rack"
+  ],
+  "sample": "mi:steel_frame",
+  "trial": {
+    "mi:steel_frame": 4,
+    "mi:conveyor": 2,
+    "mi:gearbox": 1
+  }
+}

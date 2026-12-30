@@ -8,7 +8,11 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
+import net.minecraft.client.renderer.entity.ItemRenderer;
+import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.ItemDisplayContext;
+import net.minecraft.world.item.ItemStack;
 
 /**
  * 托盘叉车 3D 多部件渲染器：随实体朝向旋转（+Z 为车头货叉方向），包含：
@@ -18,8 +22,11 @@ public class ForkliftRenderer extends EntityRenderer<ForkliftEntity> {
     private static final ResourceLocation TEX =
             ResourceLocation.fromNamespaceAndPath("mi_storage", "textures/entity/forklift.png");
 
+    private final ItemRenderer itemRenderer;
+
     public ForkliftRenderer(EntityRendererProvider.Context context) {
         super(context);
+        this.itemRenderer = context.getItemRenderer();
         this.shadowRadius = 0.65F;
     }
 
@@ -73,6 +80,35 @@ public class ForkliftRenderer extends EntityRenderer<ForkliftEntity> {
         // 两根前伸钢质货叉
         PlaceholderBoxRenderer.part(vc, pose, packedLight, -0.30F, 0.08F, 0.60F, -0.18F, 0.14F, 1.24F, 2, 0);
         PlaceholderBoxRenderer.part(vc, pose, packedLight,  0.18F, 0.08F, 0.60F,  0.30F, 0.14F, 1.24F, 2, 0);
+
+        // 7. 货叉上的同步整托与货物堆叠
+        ItemStack cargo = entity.clientCargo();
+        if (!cargo.isEmpty()) {
+            poseStack.pushPose();
+            poseStack.translate(0.0F, 0.28F, 0.92F);
+            poseStack.scale(0.58F, 0.58F, 0.58F);
+            itemRenderer.renderStatic(cargo, ItemDisplayContext.FIXED, packedLight, OverlayTexture.NO_OVERLAY,
+                    poseStack, buffer, entity.level(), entity.getId());
+            poseStack.popPose();
+
+            ItemStack cargoItem = entity.clientCargoItem();
+            float fill = entity.clientCargoFill();
+            if (!cargoItem.isEmpty() && fill > 0.0F) {
+                int layers = fill > 0.66F ? 3 : (fill > 0.33F ? 2 : 1);
+                float scale = 0.28F + 0.10F * fill;
+                for (int i = 0; i < layers; i++) {
+                    poseStack.pushPose();
+                    poseStack.translate(0.0F, 0.48F + i * (scale * 0.42F), 0.92F);
+                    if (i % 2 == 1) {
+                        poseStack.mulPose(Axis.YP.rotationDegrees(45.0F));
+                    }
+                    poseStack.scale(scale, scale, scale);
+                    itemRenderer.renderStatic(cargoItem, ItemDisplayContext.FIXED, packedLight,
+                            OverlayTexture.NO_OVERLAY, poseStack, buffer, entity.level(), entity.getId() + i);
+                    poseStack.popPose();
+                }
+            }
+        }
 
         poseStack.popPose();
         super.render(entity, entityYaw, partialTick, poseStack, buffer, packedLight);

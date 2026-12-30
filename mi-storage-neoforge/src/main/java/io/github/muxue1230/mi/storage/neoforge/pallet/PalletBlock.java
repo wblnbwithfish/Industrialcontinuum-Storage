@@ -112,6 +112,7 @@ public class PalletBlock extends BaseEntityBlock {
         registry.update(record.id(), new PalletRecord(record.id(), record.item(), record.count() + moved,
                 record.label(), record.batch(), record.container(), record.capacityStacks()));
         be.setChanged();
+        be.syncToClient();
         stack.shrink(moved);
         if (stack.isEmpty()) {
             player.setItemInHand(hand, ItemStack.EMPTY);
@@ -152,6 +153,7 @@ public class PalletBlock extends BaseEntityBlock {
             registry.update(record.id(), new PalletRecord(record.id(), record.item(), remaining,
                     record.label(), record.batch(), record.container(), record.capacityStacks()));
             be.setChanged();
+            be.syncToClient();
         }
         ItemStack out = new ItemStack(record.item(), take);
         if (!player.getInventory().add(out) && !out.isEmpty()) {

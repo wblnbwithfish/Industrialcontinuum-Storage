@@ -1,0 +1,23 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "RRR",
+    "ICI"
+  ],
+  "key": {
+    "R": {
+      "tag": "c:rods/steel"
+    },
+    "I": {
+      "tag": "c:plates/iron"
+    },
+    "C": {
+      "item": "mi:conveyor"
+    }
+  },
+  "result": {
+    "id": "mi_storage:roller",
+    "count": 4
+  }
+}

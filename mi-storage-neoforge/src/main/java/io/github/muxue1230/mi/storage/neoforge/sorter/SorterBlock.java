@@ -121,12 +121,10 @@ public class SorterBlock extends BaseEntityBlock {
     @Override
     public <T extends BlockEntity> BlockEntityTicker<T> getTicker(Level level, BlockState state, BlockEntityType<T> type) {
         if (level.isClientSide) {
-            return null;
+            return createTickerHelper(type, MiStorageBlockEntities.SORTER.get(),
+                    (lvl, pos, st, sorter) -> sorter.clientTick());
         }
-        return (lvl, pos, st, be) -> {
-            if (be instanceof SorterBlockEntity sorter) {
-                sorter.serverTick();
-            }
-        };
+        return createTickerHelper(type, MiStorageBlockEntities.SORTER.get(),
+                (lvl, pos, st, sorter) -> sorter.serverTick());
     }
 }
