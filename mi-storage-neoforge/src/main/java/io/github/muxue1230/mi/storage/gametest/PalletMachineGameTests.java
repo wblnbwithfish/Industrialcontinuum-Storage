@@ -306,4 +306,33 @@ public final class PalletMachineGameTests {
         player.getInventory().clearContent();
         helper.succeed();
     }
+
+    // ---------------- 6. 界面托盘槽单格上限 1：放多只空托不吞货 ----------------
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 200)
+    public void pallet_machine_gui_pallet_slot_clamps_empty_pallet_stack(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        PalletMachineBlockEntity palletizer = place(helper, new BlockPos(2, 1, 2), MiStorageBlocks.PALLETIZER.get());
+        Player player = net.neoforged.neoforge.common.util.FakePlayerFactory.getMinecraft(level);
+        player.getInventory().clearContent();
+        PalletMachineMenu menu = new PalletMachineMenu(0, player.getInventory(), palletizer);
+
+        // 1. 光标拿着 8 只空托盘左键点击托盘槽：只放入 1 只，光标保留 7 只（不得吞掉 7 只）
+        menu.setCarried(new ItemStack(MiStorageBlocks.PALLET_ITEM.get(), 8));
+        menu.clicked(PalletMachineBlockEntity.PALLET_SLOT, 0, ClickType.PICKUP, player);
+        helper.assertValueEqual(1, palletizer.palletSlot().getCount(), "托盘槽只应放入 1 只空托盘");
+        helper.assertValueEqual(7, menu.getCarried().getCount(), "其余 7 只空托盘应留在光标，不得被吞");
+
+        // 2. Shift 搬运 8 只空托盘到空托盘槽：同样只搬 1 只，快捷栏保留 7 只
+        palletizer.setItem(PalletMachineBlockEntity.PALLET_SLOT, ItemStack.EMPTY);
+        menu.setCarried(ItemStack.EMPTY);
+        player.getInventory().setItem(0, new ItemStack(MiStorageBlocks.PALLET_ITEM.get(), 8));
+        menu.quickMoveStack(player, PalletMachineBlockEntity.SLOT_COUNT + 27);
+        helper.assertValueEqual(1, palletizer.palletSlot().getCount(), "Shift 搬运到托盘槽只应放入 1 只");
+        helper.assertValueEqual(7, player.getInventory().getItem(0).getCount(), "其余 7 只空托盘应留在快捷栏");
+
+        palletizer.clearContent();
+        player.getInventory().clearContent();
+        helper.succeed();
+    }
 }

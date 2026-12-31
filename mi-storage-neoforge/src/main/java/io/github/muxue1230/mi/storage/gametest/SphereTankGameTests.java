@@ -259,4 +259,63 @@ public final class SphereTankGameTests {
         }
         helper.succeed();
     }
+
+    /** 未成型读档守恒：拆壳后读档仍保留存量与损毁态，拒收新料但允许出料与扳手修复。 */
+    @GameTest(template = TEMPLATE, timeoutTicks = 300)
+    public void sphere_tank_unformed_load_conserves_fluid_and_allows_drain_and_repair(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos relCenter = new BlockPos(3, 48, 3);
+        BlockPos abs = helper.absolutePos(relCenter);
+        try {
+            helper.setBlock(relCenter, MiStorageBlocks.SPHERE_TANK.get());
+            for (int[] offset : SphereGeometry.shellOffsets(9)) {
+                helper.setBlock(relCenter.offset(offset[0], offset[1], offset[2]), MiStorageBlocks.SPHERE_SHELL.get());
+            }
+            SphereTankBlockEntity formed = (SphereTankBlockEntity) level.getBlockEntity(abs);
+            helper.assertTrue(formed != null && formed.formed(), "球罐应成型");
+            TemperedFluid water = new TemperedFluid(Fluids.WATER, 15_000, Temperature.AMBIENT,
+                    Units.bar(1.0), TemperedFluid.DEFAULT_PURITY);
+            helper.assertValueEqual(15_000L, formed.receive(water, false), "注水 15000 mB");
+            CompoundTag savedFluid = formed.saveWithFullMetadata(level.registryAccess());
+
+            // 触发超压损毁再存档，验证损毁态未成型读档也能修复
+            TemperedFluid over = new TemperedFluid(Fluids.WATER, 1000, Temperature.AMBIENT,
+                    Units.bar(SphereTank.MAX_PRESSURE_BAR + 0.1), TemperedFluid.DEFAULT_PURITY);
+            helper.assertValueEqual(0L, formed.receive(over, false), "超压拒收");
+            helper.assertTrue(formed.ruptured(), "应进入损毁态");
+            CompoundTag savedRuptured = formed.saveWithFullMetadata(level.registryAccess());
+
+            // 拆除全部球壳与控制器，重建孤立未成型控制器并读档
+            helper.setBlock(relCenter, Blocks.AIR.defaultBlockState());
+            for (int[] offset : SphereGeometry.shellOffsets(9)) {
+                helper.setBlock(relCenter.offset(offset[0], offset[1], offset[2]), Blocks.AIR.defaultBlockState());
+            }
+            helper.setBlock(relCenter, MiStorageBlocks.SPHERE_TANK.get());
+            SphereTankBlockEntity unformed = (SphereTankBlockEntity) level.getBlockEntity(abs);
+            helper.assertTrue(unformed != null && !unformed.formed(), "孤立控制器应未成型");
+
+            // 1. 有液存档读入未成型控制器：保留 15000 mB、拒收新料、允许出料
+            unformed.loadWithComponents(savedFluid, level.registryAccess());
+            helper.assertFalse(unformed.formed(), "读档后仍未成型");
+            helper.assertValueEqual(15_000L, unformed.amount(), "未成型读档应立即暴露 15000 mB 存量");
+            helper.assertValueEqual(15_000L, unformed.offer().amount(), "未成型读档 offer 应可见");
+            helper.assertValueEqual(0L, unformed.receive(water, false), "未成型仍应拒收新料");
+            helper.assertValueEqual(5_000L, unformed.drain(5_000, false).amount(), "未成型读档应允许出料 5000 mB");
+            helper.assertValueEqual(10_000L, unformed.amount(), "出料后剩余 10000 mB");
+            helper.assertValueEqual(10_000L, unformed.drain(10_000, false).amount(), "可抽空剩余 10000 mB");
+            helper.assertValueEqual(0L, unformed.amount(), "抽空后为 0");
+
+            // 2. 损毁态存档读入未成型控制器：可读取 ruptured 且可 repair
+            unformed.loadWithComponents(savedRuptured, level.registryAccess());
+            helper.assertTrue(unformed.ruptured(), "未成型读档应保留损毁态");
+            helper.assertTrue(unformed.repair(), "未成型读档的损毁态应允许修复");
+            helper.assertFalse(unformed.ruptured(), "修复后损毁态清除");
+        } finally {
+            helper.setBlock(relCenter, Blocks.AIR.defaultBlockState());
+            for (int[] offset : SphereGeometry.shellOffsets(9)) {
+                helper.setBlock(relCenter.offset(offset[0], offset[1], offset[2]), Blocks.AIR.defaultBlockState());
+            }
+        }
+        helper.succeed();
+    }
 }

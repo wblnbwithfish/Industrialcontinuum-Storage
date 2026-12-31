@@ -49,12 +49,29 @@ public abstract class AbstractStorageMenu extends AbstractContainerMenu {
         }
     }
 
+    /** 可选按槽位覆盖单格堆叠上限（默认 -1 表示沿用容器与物品默认上限）。 */
+    protected int storageSlotMaxStackSize(int index) {
+        return -1;
+    }
+
     private Slot createStorageSlot(int index, int x, int y) {
         Container container = this.container;
+        int customLimit = storageSlotMaxStackSize(index);
         Slot slot = new Slot(container, index, x, y) {
             @Override
             public boolean mayPlace(ItemStack stack) {
                 return container.canPlaceItem(this.getContainerSlot(), stack);
+            }
+
+            @Override
+            public int getMaxStackSize() {
+                return customLimit > 0 ? customLimit : super.getMaxStackSize();
+            }
+
+            @Override
+            public int getMaxStackSize(ItemStack stack) {
+                return customLimit > 0 ? Math.min(customLimit, Math.max(1, stack.getMaxStackSize()))
+                        : super.getMaxStackSize(stack);
             }
         };
         // addSlot 会给 index 赋值；界面滚动重建槽位时手动补上（客户端点击按 slot.index 发槽号）

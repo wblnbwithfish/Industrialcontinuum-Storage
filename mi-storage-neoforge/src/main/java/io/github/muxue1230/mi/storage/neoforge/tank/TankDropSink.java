@@ -86,7 +86,7 @@ public final class TankDropSink implements DropSink {
                         continue;
                     }
                     BlockPos spillPos = origin.offset(dx, dy, dz);
-                    if (!serverLevel.isLoaded(spillPos)) {
+                    if (!serverLevel.isInWorldBounds(spillPos) || !serverLevel.isLoaded(spillPos)) {
                         continue;
                     }
                     if (serverLevel.getBlockState(spillPos).canBeReplaced()) {

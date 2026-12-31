@@ -112,6 +112,9 @@ public class SiloBlockEntity extends BlockEntity implements StorageHost, Control
         }
         boolean cleared = store.vibrate();
         if (cleared) {
+            if (store.items() <= 0L) {
+                store = null;
+            }
             setChanged();
         }
         return cleared;
@@ -124,6 +127,9 @@ public class SiloBlockEntity extends BlockEntity implements StorageHost, Control
         }
         for (Direction dir : Direction.values()) {
             BlockPos neighborPos = worldPosition.relative(dir);
+            if (!level.isLoaded(neighborPos)) {
+                continue;
+            }
             BlockState neighborState = level.getBlockState(neighborPos);
             if (neighborState.getBlock() instanceof VibratorBlock
                     && neighborState.getValue(VibratorBlock.POWERED)) {
@@ -137,7 +143,7 @@ public class SiloBlockEntity extends BlockEntity implements StorageHost, Control
     /** 只收散料、一仓一料；容量满只收一部分，余量退回。 */
     @Override
     public ItemStack insert(ItemStack stack, boolean simulate) {
-        if (stack.isEmpty()) {
+        if (stack.isEmpty() || !stack.getComponentsPatch().isEmpty()) {
             return stack;
         }
         BulkMaterial material = BulkMaterialRegistry.get(stack.getItem());
@@ -191,6 +197,9 @@ public class SiloBlockEntity extends BlockEntity implements StorageHost, Control
         long taken = store.discharge(want);
         if (taken <= 0) {
             return ItemStack.EMPTY;
+        }
+        if (store.items() <= 0L) {
+            store = null;
         }
         setChanged();
         ItemStack out = new ItemStack(item, (int) taken);
@@ -365,15 +374,20 @@ public class SiloBlockEntity extends BlockEntity implements StorageHost, Control
             syncDirectory();
             return;
         }
-        SiloStore restored = new SiloStore(material, capacityStacks(material));
         ArchState.Cause cause = ArchState.Cause.NONE;
         try {
             cause = ArchState.Cause.valueOf(tag.getString(TAG_ARCH));
         } catch (IllegalArgumentException ignored) {
             // 未知原因按未堵塞处理
         }
+        long loadedItems = Math.max(0L, tag.getLong(TAG_ITEMS));
+        if (loadedItems <= 0L && cause == ArchState.Cause.NONE) {
+            syncDirectory();
+            return;
+        }
+        SiloStore restored = new SiloStore(material, capacityStacks(material));
         // 容量配置调小后读档不得吞掉超出新容量的存量：保留全部，只出不进直到回落
-        restored.restoreKeepingOverflow(tag.getLong(TAG_ITEMS), cause);
+        restored.restoreKeepingOverflow(loadedItems, cause);
         store = restored;
         syncDirectory();
     }

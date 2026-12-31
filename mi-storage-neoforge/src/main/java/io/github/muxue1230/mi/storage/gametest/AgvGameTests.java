@@ -227,4 +227,69 @@ public final class AgvGameTests {
         loaded.discard();
         helper.succeed();
     }
+
+    // ---------------- 5. 左键敲拆回收 + 行驶中拆除载货守恒 + 中键取物 ----------------
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 120)
+    public void agv_hurt_recovers_item_and_preserves_cargo_even_while_moving(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos startAbs = helper.absolutePos(new BlockPos(2, 1, 2));
+
+        // 1. 生存玩家左键敲拆正在行驶中的载货 AGV → 返还生成物品 + 全部 20 铁锭守恒掉落
+        AgvEntity movingAgv = new AgvEntity(level, startAbs.getX() + 0.5D, startAbs.getY() + 1.0D, startAbs.getZ() + 0.5D);
+        helper.assertTrue(level.addFreshEntity(movingAgv), "AGV 应生成");
+        helper.assertTrue(movingAgv.getPickResult().is(MiStorageBlocks.AGV_SPAWN_ITEM.get()),
+                "中键取物应返回 AGV 生成物品");
+        helper.assertTrue(movingAgv.insert(new ItemStack(Items.IRON_INGOT, 20), false).isEmpty(), "停稳装 20 铁");
+        movingAgv.assignRoute(java.util.List.of(new int[]{movingAgv.agv().x() + 4, movingAgv.agv().z()}));
+        movingAgv.tick();
+        helper.assertTrue(movingAgv.agv().moving(), "AGV 应处于行驶中");
+
+        net.minecraft.world.phys.AABB box = new net.minecraft.world.phys.AABB(startAbs).inflate(6.0D);
+        level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, box)
+                .forEach(net.minecraft.world.entity.Entity::discard);
+
+        Player survival = helper.makeMockPlayer(net.minecraft.world.level.GameType.SURVIVAL);
+        helper.assertTrue(movingAgv.hurt(level.damageSources().playerAttack(survival), 1.0F),
+                "生存玩家左键应能敲拆回收 AGV");
+        helper.assertTrue(movingAgv.isRemoved(), "敲拆后 AGV 应被移除");
+        var drops1 = level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, box);
+        boolean gotAgvItem = drops1.stream().anyMatch(e -> e.getItem().is(MiStorageBlocks.AGV_SPAWN_ITEM.get()));
+        int droppedIron = drops1.stream().filter(e -> e.getItem().is(Items.IRON_INGOT))
+                .mapToInt(e -> e.getItem().getCount()).sum();
+        helper.assertTrue(gotAgvItem, "生存敲拆应掉落 AGV 生成物品");
+        helper.assertValueEqual(20, droppedIron, "行驶中敲拆 AGV 仍应守恒掉出全部 20 铁锭");
+        drops1.forEach(net.minecraft.world.entity.Entity::discard);
+
+        // 2. 创造玩家左键敲拆：不掉生成物品，仍守恒掉出载货
+        AgvEntity creativeAgv = new AgvEntity(level, startAbs.getX() + 0.5D, startAbs.getY() + 1.0D, startAbs.getZ() + 0.5D);
+        helper.assertTrue(level.addFreshEntity(creativeAgv), "第二台 AGV 应生成");
+        helper.assertTrue(creativeAgv.insert(new ItemStack(Items.GOLD_INGOT, 12), false).isEmpty(), "装 12 金锭");
+        Player creative = helper.makeMockPlayer(net.minecraft.world.level.GameType.CREATIVE);
+        helper.assertTrue(creativeAgv.hurt(level.damageSources().playerAttack(creative), 1.0F),
+                "创造玩家左键应能敲拆 AGV");
+        var drops2 = level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, box);
+        boolean gotAgvCreative = drops2.stream().anyMatch(e -> e.getItem().is(MiStorageBlocks.AGV_SPAWN_ITEM.get()));
+        int droppedGold = drops2.stream().filter(e -> e.getItem().is(Items.GOLD_INGOT))
+                .mapToInt(e -> e.getItem().getCount()).sum();
+        helper.assertFalse(gotAgvCreative, "创造敲拆不应掉落 AGV 生成物品");
+        helper.assertValueEqual(12, droppedGold, "创造敲拆仍应守恒掉出 12 金锭");
+        drops2.forEach(net.minecraft.world.entity.Entity::discard);
+
+        // 3. UNLOADED_TO_CHUNK 卸载路径不掉货（防复制）
+        AgvEntity unloadAgv = new AgvEntity(level, startAbs.getX() + 0.5D, startAbs.getY() + 1.0D, startAbs.getZ() + 0.5D);
+        helper.assertTrue(level.addFreshEntity(unloadAgv), "第三台 AGV 应生成");
+        helper.assertTrue(unloadAgv.insert(new ItemStack(Items.DIAMOND, 4), false).isEmpty(), "装 4 钻石");
+        // 4. PLC 派发到远端未加载坐标应安全返回 0 且不得强制加载区块
+        BlockPos farUnloaded = new BlockPos(300_000, startAbs.getY(), 300_000);
+        helper.assertFalse(level.isLoaded(farUnloaded), "远端目标初始未加载");
+        helper.assertValueEqual(0, AgvEntity.dispatchNearest(level, startAbs, farUnloaded.getX(), farUnloaded.getZ()),
+                "向未加载远端派发应返回 0");
+        helper.assertFalse(level.isLoaded(farUnloaded), "dispatchNearest 不得加载未加载区块");
+
+        unloadAgv.remove(net.minecraft.world.entity.Entity.RemovalReason.UNLOADED_TO_CHUNK);
+        helper.assertTrue(level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, box).isEmpty(),
+                "UNLOADED_TO_CHUNK 不应掉落任何载货");
+        helper.succeed();
+    }
 }

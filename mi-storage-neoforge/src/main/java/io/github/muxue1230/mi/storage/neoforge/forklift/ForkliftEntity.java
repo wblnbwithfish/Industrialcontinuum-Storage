@@ -238,8 +238,8 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
      * @return true 表示取到了
      */
     public boolean pickFrom(ServerLevel level, BlockPos pos) {
-        if (unit != null) {
-            return false; // 叉车槽已占
+        if (unit != null || !level.isInWorldBounds(pos) || !level.isLoaded(pos)) {
+            return false; // 叉车槽已占或目标越界/未加载
         }
         BlockEntity be = level.getBlockEntity(pos);
         if (be instanceof io.github.muxue1230.mi.storage.neoforge.rack.RackControllerBlockEntity host) {
@@ -318,29 +318,10 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
      * @return true 表示放进去了
      */
     public boolean placeInto(ServerLevel level, BlockPos pos) {
-        if (unit == null) {
+        if (unit == null || !level.isInWorldBounds(pos) || !level.isLoaded(pos)) {
             return false;
         }
         BlockEntity be = level.getBlockEntity(pos);
-        if (be == null) {
-            if (!level.getBlockState(pos).canBeReplaced()
-                    || !(unit.getItem() instanceof PalletItem palletItem)
-                    || !(palletItem.getBlock()
-                    instanceof io.github.muxue1230.mi.storage.neoforge.pallet.PalletBlock)) {
-                return false;
-            }
-            level.setBlockAndUpdate(pos, palletItem.getBlock().defaultBlockState());
-            if (level.getBlockEntity(pos)
-                    instanceof io.github.muxue1230.mi.storage.neoforge.pallet.PalletBlockEntity placed) {
-                UUID id = PalletItem.palletId(unit);
-                if (id != null) {
-                    placed.setPalletId(id);
-                }
-            }
-            unit = null;
-            syncCargo();
-            return true;
-        }
         if (be instanceof io.github.muxue1230.mi.storage.neoforge.rack.RackControllerBlockEntity host) {
             UUID id = PalletItem.palletId(unit);
             if (id == null) {
@@ -362,6 +343,7 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
             syncCargo();
             return true;
         }
+        // 多方块货架成员（RackBayBlock）无 BlockEntity，必须在 be == null 地面放置分支之前检查
         var mbHost = MultiblockRackLookup.hostAt(level, pos);
         if (mbHost != null) {
             UUID id = PalletItem.palletId(unit);
@@ -379,6 +361,27 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
             }
             if (MultiblockRackLookup.insertPallet(level, pos, record) < 0) {
                 return false;
+            }
+            unit = null;
+            syncCargo();
+            return true;
+        }
+        if (be == null) {
+            if (!level.getBlockState(pos).canBeReplaced()
+                    || !(unit.getItem() instanceof PalletItem palletItem)
+                    || !(palletItem.getBlock()
+                    instanceof io.github.muxue1230.mi.storage.neoforge.pallet.PalletBlock)) {
+                return false;
+            }
+            if (!level.setBlockAndUpdate(pos, palletItem.getBlock().defaultBlockState())) {
+                return false;
+            }
+            if (level.getBlockEntity(pos)
+                    instanceof io.github.muxue1230.mi.storage.neoforge.pallet.PalletBlockEntity placed) {
+                UUID id = PalletItem.palletId(unit);
+                if (id != null) {
+                    placed.setPalletId(id);
+                }
             }
             unit = null;
             syncCargo();
@@ -437,6 +440,9 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
         for (int dy : yOffsets) {
             for (int dist = 1; dist <= 2; dist++) {
                 BlockPos target = base.relative(facing, dist).above(dy);
+                if (!level.isInWorldBounds(target) || !level.isLoaded(target)) {
+                    continue;
+                }
                 if (level.getBlockEntity(target) != null || MultiblockRackLookup.hostAt(level, target) != null) {
                     if (placeInto(level, target)) {
                         notifyAction(player, "message.mi_storage.forklift.placed");
@@ -448,6 +454,9 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
         // Pass 2：无合适货架/机器时放回地面空位（不悬空放置）
         for (int dist = 1; dist <= 2; dist++) {
             BlockPos target = base.relative(facing, dist);
+            if (!level.isInWorldBounds(target) || !level.isLoaded(target)) {
+                continue;
+            }
             if (level.getBlockEntity(target) == null && canPlaceInto(level, target) && placeInto(level, target)) {
                 notifyAction(player, "message.mi_storage.forklift.placed");
                 return true;
@@ -497,8 +506,11 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
     /** 玩家左键敲拆回收叉车；骑乘自身时禁止误拆，所载整托一律守恒掉落。 */
     @Override
     public boolean hurt(DamageSource source, float amount) {
-        if (this.isRemoved() || this.level().isClientSide) {
+        if (this.isRemoved()) {
             return true;
+        }
+        if (this.level().isClientSide) {
+            return !(source.getEntity() instanceof Player p && this.hasPassenger(p));
         }
         if (this.isInvulnerableTo(source)) {
             return false;
@@ -574,6 +586,9 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
 
     /** 放置前检查：空位不能被玩家/生物占着，机器/货架等方块位不受此限。 */
     private boolean canPlaceInto(ServerLevel level, BlockPos pos) {
+        if (!level.isInWorldBounds(pos) || !level.isLoaded(pos)) {
+            return false;
+        }
         if (!level.getBlockState(pos).canBeReplaced()) {
             return true;
         }
@@ -602,6 +617,17 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
     @Override
     protected boolean canAddPassenger(Entity passenger) {
         return this.getPassengers().isEmpty();
+    }
+
+    @Override
+    protected void removePassenger(Entity passenger) {
+        super.removePassenger(passenger);
+        if (this.getPassengers().isEmpty()) {
+            this.inputThrottle = 0.0F;
+            this.inputSteer = 0.0F;
+            this.forwardSpeed = 0.0D;
+            this.setDeltaMovement(0.0D, this.getDeltaMovement().y, 0.0D);
+        }
     }
 
     @Override

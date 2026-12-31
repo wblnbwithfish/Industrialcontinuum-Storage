@@ -18,11 +18,12 @@ import net.minecraft.world.level.Level;
 public final class ManualIO {
     private ManualIO() {}
 
-    /** 手持物品右键放入：至少收下 1 个才算成功，否则交回默认交互（放方块/用物品）。 */
+    /** 手持物品右键放入：至少收下 1 个才算成功，否则交回默认交互（放方块/用物品/贴标签）。 */
     public static ItemInteractionResult insertHeld(Level level, Player player, InteractionHand hand,
                                                    ItemEndpoint endpoint) {
         ItemStack held = player.getItemInHand(hand);
-        if (held.isEmpty() || endpoint == null) {
+        if (held.isEmpty() || endpoint == null
+                || held.getItem() instanceof io.github.muxue1230.mi.storage.neoforge.label.LabelItem) {
             return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
         }
         if (level.isClientSide) {

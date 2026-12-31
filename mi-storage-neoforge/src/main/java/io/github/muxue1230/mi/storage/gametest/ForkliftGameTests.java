@@ -298,6 +298,16 @@ public final class ForkliftGameTests {
         helper.assertTrue(level.getBlockState(emptyAbs).isAir(), "取走后空位");
         helper.assertTrue(forklift.placeInto(level, emptyAbs), "空笼放回地面");
         helper.assertTrue(level.getBlockState(emptyAbs).is(MiStorageBlocks.CAGE.get()), "放回后仍是物料笼方块");
+        // 越界高度与远端未加载坐标放置应被拒绝且不得吞掉叉车所载整托或加载区块
+        helper.assertTrue(forklift.pickFrom(level, emptyAbs), "先再取起空笼做越界测试");
+        BlockPos outOfBounds = new BlockPos(emptyAbs.getX(), level.getMaxBuildHeight() + 5, emptyAbs.getZ());
+        helper.assertFalse(forklift.placeInto(level, outOfBounds), "越界高度放置应返回 false");
+        BlockPos farUnloaded = new BlockPos(300_000, emptyAbs.getY(), 300_000);
+        helper.assertFalse(level.isLoaded(farUnloaded), "远端坐标初始未加载");
+        helper.assertFalse(forklift.placeInto(level, farUnloaded), "未加载远端放置应返回 false");
+        helper.assertFalse(level.isLoaded(farUnloaded), "placeInto 不得加载未加载区块");
+        helper.assertFalse(forklift.isEmpty(), "放置失败后叉车所载容器不得被吞掉");
+        helper.assertTrue(forklift.placeInto(level, emptyAbs), "回到合法空位仍可放下");
         forklift.discard();
         helper.succeed();
     }
@@ -485,7 +495,18 @@ public final class ForkliftGameTests {
                             + " speed=" + forklift.forwardSpeed() + " hColl=" + forklift.horizontalCollision);
         }
 
+        // 下车应立刻清零速度，避免再次上车时携带残留惯性猛冲
+        forklift.moveTo(startAbs.getX() + 0.5D, startAbs.getY(), startAbs.getZ() + 0.5D, 0.0F, 0.0F);
+        forklift.setDrivingInput(1.0F, 0.0F);
+        for (int i = 0; i < 8; i++) {
+            forklift.tick();
+        }
+        helper.assertTrue(forklift.forwardSpeed() > 0.05D, "下车前应有正向速度");
         player.stopRiding();
+        helper.assertTrue(Math.abs(forklift.forwardSpeed()) < 1e-6, "下车后前进速度应立刻归零");
+        helper.assertTrue(Math.abs(forklift.getDeltaMovement().x) < 1e-6
+                        && Math.abs(forklift.getDeltaMovement().z) < 1e-6,
+                "下车后水平速度向量应立刻归零");
         forklift.discard();
         helper.succeed();
     }

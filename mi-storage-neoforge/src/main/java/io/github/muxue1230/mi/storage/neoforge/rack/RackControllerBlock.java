@@ -1,9 +1,12 @@
 package io.github.muxue1230.mi.storage.neoforge.rack;
 
 import com.mojang.serialization.MapCodec;
-import io.github.muxue1230.mi.storage.neoforge.ManualIO;
+import io.github.muxue1230.mi.storage.data.PalletRecord;
+import io.github.muxue1230.mi.storage.data.PalletRegistry;
 import io.github.muxue1230.mi.storage.neoforge.MiStorageBlockEntities;
+import io.github.muxue1230.mi.storage.neoforge.pallet.PalletItem;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.world.entity.player.Player;
@@ -14,6 +17,8 @@ import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
+
+import java.util.UUID;
 
 /** 托盘货架控制器：多方块的主方块，结构 JSON 指向本方块。 */
 public class RackControllerBlock extends BaseEntityBlock {
@@ -38,12 +43,38 @@ public class RackControllerBlock extends BaseEntityBlock {
         return new RackControllerBlockEntity(MiStorageBlockEntities.RACK_CONTROLLER.get(), pos, state);
     }
 
-    /** 人工取放：手持整托（带 pallet_id）右键控制器直接入库（与界面左侧插入槽同一路径）。 */
+    /** 人工取放：手持整托（带 pallet_id）右键控制器直接整托上架（与界面左侧插入槽同一路径）；其余物品交回默认交互（标签/打开界面）。 */
     @Override
     protected ItemInteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos,
                                               Player player, InteractionHand hand, BlockHitResult hit) {
-        return ManualIO.insertHeld(level, player, hand,
-                level.getBlockEntity(pos) instanceof RackControllerBlockEntity host ? host : null);
+        if (player.isSecondaryUseActive() || stack.isEmpty() || !(stack.getItem() instanceof PalletItem palletItem)) {
+            return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+        }
+        UUID palletId = PalletItem.palletId(stack);
+        if (palletId == null) {
+            return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+        }
+        if (level.isClientSide) {
+            return ItemInteractionResult.SUCCESS;
+        }
+        if (!(level instanceof ServerLevel serverLevel)
+                || !(level.getBlockEntity(pos) instanceof RackControllerBlockEntity host)) {
+            return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+        }
+        PalletRecord record = PalletRegistry.get(serverLevel).get(palletId);
+        if (record == null) {
+            return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+        }
+        if (record.container() == null) {
+            record = new PalletRecord(record.id(), record.item(), record.count(),
+                    record.label(), record.batch(), palletItem, palletItem.capacityStacks());
+        }
+        if (host.insertPallet(record) < 0) {
+            return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+        }
+        stack.shrink(1);
+        player.setItemInHand(hand, stack.isEmpty() ? ItemStack.EMPTY : stack);
+        return ItemInteractionResult.CONSUME;
     }
 
     /**

@@ -65,6 +65,9 @@ public class VibratorBlock extends Block {
         }
         for (Direction dir : Direction.values()) {
             BlockPos neighborPos = pos.relative(dir);
+            if (!level.isLoaded(neighborPos)) {
+                continue;
+            }
             if (level.getBlockEntity(neighborPos) instanceof SiloBlockEntity silo) {
                 silo.vibrate();
             } else if (level.getBlockEntity(neighborPos) instanceof BulkSiloBlockEntity tower) {

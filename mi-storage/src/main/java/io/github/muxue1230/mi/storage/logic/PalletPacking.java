@@ -22,9 +22,10 @@ public final class PalletPacking {
 
     private PalletPacking() {}
 
-    /** 散件是否可码垛：非空且标准 64 堆叠。 */
+    /** 散件是否可码垛：非空、标准 64 堆叠且不带自定义组件（防码垛拆垛静默剥离命名/NBT）。 */
     public static boolean isLooseStackable(ItemStack stack) {
-        return stack != null && !stack.isEmpty() && stack.getMaxStackSize() == STACK_SIZE;
+        return stack != null && !stack.isEmpty() && stack.getMaxStackSize() == STACK_SIZE
+                && stack.getComponentsPatch().isEmpty();
     }
 
     /** 槽位里第一个非空散件的物品种类；全空返回 null。 */

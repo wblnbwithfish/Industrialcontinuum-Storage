@@ -64,11 +64,14 @@ public class SphereTankBlock extends BaseEntityBlock {
     @Override
     protected ItemInteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos,
                                               Player player, InteractionHand hand, BlockHitResult hit) {
-        if (isRepairTool(stack) && level.getBlockEntity(pos) instanceof SphereTankBlockEntity tank && tank.ruptured()) {
-            if (!level.isClientSide) {
-                tank.repair();
+        if (isRepairTool(stack) && level.getBlockEntity(pos) instanceof SphereTankBlockEntity tank) {
+            boolean ruptured = level.isClientSide ? tank.displayRuptured() : tank.ruptured();
+            if (ruptured) {
+                if (!level.isClientSide) {
+                    tank.repair();
+                }
+                return ItemInteractionResult.sidedSuccess(level.isClientSide);
             }
-            return ItemInteractionResult.SUCCESS;
         }
         return TankBucketInteraction.use(state, level, pos, player, hand, hit);
     }

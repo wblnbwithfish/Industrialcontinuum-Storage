@@ -109,7 +109,13 @@ public final class YardGameTests {
         ItemStack capped = aSide.extractItem(0, 1000, false);
         helper.assertValueEqual(64, capped.getCount(), "单次出料不超过槽位上限 64");
         helper.assertValueEqual(1536L - 64L, a.items(), "剩余存量守恒");
-        // 清空堆场：避免用例清理区域拆除标桩时把存量灌入全局掉落队列影响并发用例
+        // 清空堆场后应允许换装另一种散料（一堆场一料，换料需先清空）
+        while (!a.extract(s -> true, 64, false).isEmpty()) {}
+        helper.assertTrue(a.storedItem() == null, "清空后 storedItem 应归 null");
+        helper.assertTrue(aTop.insertItem(0, new ItemStack(Items.GRAVEL, 32), false).isEmpty(),
+                "清空后应可换装砾石");
+        helper.assertTrue(a.storedItem() == Items.GRAVEL, "换料后应记录砾石");
+        helper.assertValueEqual(32L, a.items(), "换料后存量 32");
         while (!a.extract(s -> true, 64, false).isEmpty()) {}
         helper.succeed();
     }

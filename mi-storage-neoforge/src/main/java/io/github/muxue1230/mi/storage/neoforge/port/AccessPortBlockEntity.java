@@ -62,6 +62,10 @@ public class AccessPortBlockEntity extends BlockEntity
     private BlockPos boundPos;
     /** 需要重新扫邻接。放置/邻接变化/读档都会打这个标记。 */
     private boolean bindingDirty = true;
+    /** 上次扫邻接遇到未加载区块且尚未找到宿主：按指数退避重试（20→40→…→400 tick 封顶），避免跨区块永久失联。 */
+    private boolean awaitingChunks;
+    private int retryDelay = 10;
+    private long nextRetryTick;
     private String label = "";
 
     public AccessPortBlockEntity(BlockPos pos, BlockState state) {
@@ -75,6 +79,8 @@ public class AccessPortBlockEntity extends BlockEntity
         this.handle = handle;
         this.boundPos = null;
         this.bindingDirty = false;
+        this.awaitingChunks = false;
+        this.retryDelay = 10;
         setChanged();
     }
 
@@ -95,13 +101,17 @@ public class AccessPortBlockEntity extends BlockEntity
         this.bindingDirty = true;
     }
 
-    /** 服务端每 tick：脏了就重扫邻接。 */
+    /** 服务端每 tick：脏了就重扫邻接；跨区块未加载则按退避重试。 */
     public void serverTick() {
-        if (!bindingDirty) {
+        if (bindingDirty) {
+            bindingDirty = false;
+            refreshBinding();
             return;
         }
-        bindingDirty = false;
-        refreshBinding();
+        if (awaitingChunks && getLevel() instanceof ServerLevel serverLevel
+                && serverLevel.getGameTime() >= nextRetryTick) {
+            refreshBinding();
+        }
     }
 
     private void refreshBinding() {
@@ -110,9 +120,14 @@ public class AccessPortBlockEntity extends BlockEntity
         }
         InventoryHandle found = null;
         BlockPos foundPos = null;
+        boolean sawUnloaded = false;
         // 货架控制器优先（整托/填托快路径）；亦支持经 Core StructureApi 从多方块成员反查已成型 RackLogic
         for (Direction side : Direction.values()) {
             BlockPos neighbourPos = worldPosition.relative(side);
+            if (!serverLevel.isLoaded(neighbourPos)) {
+                sawUnloaded = true;
+                continue;
+            }
             BlockEntity neighbour = serverLevel.getBlockEntity(neighbourPos);
             if (neighbour instanceof RackHost host && host.storage() != null) {
                 found = new RackInventoryHandle(host.storage());
@@ -133,6 +148,10 @@ public class AccessPortBlockEntity extends BlockEntity
         if (found == null) {
             for (Direction side : Direction.values()) {
                 BlockPos neighbourPos = worldPosition.relative(side);
+                if (!serverLevel.isLoaded(neighbourPos)) {
+                    sawUnloaded = true;
+                    continue;
+                }
                 if (serverLevel.getBlockEntity(neighbourPos) instanceof StorageHost) {
                     InventoryHandle generic = StorageInventoryProvider.INSTANCE.handle(
                             serverLevel, neighbourPos, side.getOpposite());
@@ -144,6 +163,13 @@ public class AccessPortBlockEntity extends BlockEntity
                 }
             }
         }
+        awaitingChunks = found == null && sawUnloaded;
+        if (awaitingChunks) {
+            retryDelay = Math.min(400, retryDelay * 2);
+            nextRetryTick = serverLevel.getGameTime() + retryDelay;
+        } else {
+            retryDelay = 10;
+        }
         if (found != handle || !java.util.Objects.equals(foundPos, boundPos)) {
             this.handle = found;
             this.boundPos = foundPos;
@@ -154,6 +180,7 @@ public class AccessPortBlockEntity extends BlockEntity
     /** 货架快路径直接改 RackStorage 时，置脏邻接宿主控制器。 */
     private void markBoundChanged() {
         if (boundPos != null && getLevel() instanceof ServerLevel serverLevel
+                && serverLevel.isLoaded(boundPos)
                 && serverLevel.getBlockEntity(boundPos) instanceof BlockEntity be) {
             be.setChanged();
         }
@@ -405,6 +432,7 @@ public class AccessPortBlockEntity extends BlockEntity
         // 邻接整库宿主走宿主自己的 count：Asrs / 驶入式货架的单次 extract 只覆盖一个库位/巷道，
         // 用模拟取凑总量会漏计跨库位的库存
         if (boundPos != null && getLevel() instanceof ServerLevel serverLevel
+                && serverLevel.isLoaded(boundPos)
                 && serverLevel.getBlockEntity(boundPos) instanceof StorageHost host) {
             return host.count(filter);
         }

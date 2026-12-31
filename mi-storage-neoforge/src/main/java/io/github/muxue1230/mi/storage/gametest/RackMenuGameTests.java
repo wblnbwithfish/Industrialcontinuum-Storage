@@ -268,4 +268,107 @@ public final class RackMenuGameTests {
         }
         helper.succeed();
     }
+
+    // ---------------- 5. 插入槽防 SWAP 吞物品 & 末页取空自动回退页码 ----------------
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 200)
+    public void rack_menu_insert_slot_does_not_void_items_on_swap_and_clamps_page(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        RackControllerBlockEntity host = placeHost(helper);
+        PalletRegistry registry = PalletRegistry.get(level);
+        Player player = FakePlayerFactory.getMinecraft(level);
+        player.getInventory().clearContent();
+
+        // 1. 快捷栏 0 放 16 颗钻石，对着 INSERT_SLOT 触发 SWAP（按数字键 1）：不得把钻石写进 HolderContainer 吞掉
+        player.getInventory().setItem(0, new ItemStack(Items.DIAMOND, 16));
+        RackMenu menu = new RackMenu(0, player.getInventory(), host);
+        helper.assertFalse(menu.getSlot(RackMenu.INSERT_SLOT).mayPlace(new ItemStack(Items.DIAMOND, 16)),
+                "插入槽 mayPlace 应为 false，防止原版 SWAP/QUICK_CRAFT 吞物品");
+        menu.clicked(RackMenu.INSERT_SLOT, 0, ClickType.SWAP, player);
+        helper.assertValueEqual(16, player.getInventory().getItem(0).getCount(),
+                "对插入槽触发 SWAP 后玩家快捷栏 16 颗钻石必须守恒保留");
+        helper.assertTrue(player.getInventory().getItem(0).is(Items.DIAMOND), "快捷栏仍为钻石");
+
+        // 2. 放 55 托（2 页：第 0 页 54 托，第 1 页 1 托），翻到第 1 页取走最后 1 托 → 页码自动夹回第 0 页
+        for (int i = 0; i < RackMenu.GRID_SLOTS + 1; i++) {
+            UUID id = registry.create(Items.IRON_INGOT, 64, null);
+            helper.assertTrue(host.insertPallet(registry.get(id)) >= 0, "第 " + i + " 托入库");
+        }
+        helper.assertTrue(menu.clickMenuButton(player, RackMenu.BUTTON_NEXT), "翻到第 1 页");
+        helper.assertValueEqual(1, menu.page(), "当前在第 1 页");
+        menu.clicked(RackMenu.GRID_START, 0, ClickType.PICKUP, player);
+        helper.assertValueEqual(1, menu.pageCount(), "取走第 55 托后总页数回到 1");
+        helper.assertValueEqual(0, menu.page(), "末页取空后页码应自动夹回第 0 页");
+
+        host.storage().drain();
+        player.getInventory().clearContent();
+        helper.succeed();
+    }
+
+    // ---------------- 6. 创造中键防同 UUID 克隆、外部出库自动夹页、控制器右键整托入库守恒 ----------------
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 200)
+    public void rack_menu_blocks_clone_clamps_external_shrink_and_controller_inserts_pallet(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        RackControllerBlockEntity host = placeHost(helper);
+        BlockPos hostAbs = host.getBlockPos();
+        PalletRegistry registry = PalletRegistry.get(level);
+
+        // 1. 手持满托右键控制器：应走 insertPallet 保留原 UUID 与 512 颗钻石（不得按散件吞成 1 个空托）
+        Player survival = helper.makeMockPlayer(net.minecraft.world.level.GameType.SURVIVAL);
+        UUID diamondPalletId = registry.create(Items.DIAMOND, 512, null);
+        ItemStack diamondPallet = PalletItem.withPallet(MiStorageBlocks.PALLET_ITEM.get(), diamondPalletId);
+        survival.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, diamondPallet);
+        var hit = new net.minecraft.world.phys.BlockHitResult(
+                net.minecraft.world.phys.Vec3.atCenterOf(hostAbs), net.minecraft.core.Direction.UP, hostAbs, false);
+        var res = level.getBlockState(hostAbs).useItemOn(
+                survival.getMainHandItem(), level, survival, net.minecraft.world.InteractionHand.MAIN_HAND, hit);
+        helper.assertTrue(res.consumesAction(), "手持满托右键控制器应整托上架成功");
+        helper.assertTrue(survival.getMainHandItem().isEmpty(), "上架后手持满托应消耗");
+        helper.assertTrue(host.storage().hasPallet(diamondPalletId), "货架应直接入库原 UUID 整托");
+        helper.assertValueEqual(512L, host.countItem(Items.DIAMOND), "货架应完整保留 512 颗钻石");
+
+        // 空托盘与标签右键控制器应直通（不按散件吞入货架）
+        ItemStack emptyPallet = new ItemStack(MiStorageBlocks.PALLET_ITEM.get(), 4);
+        survival.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, emptyPallet);
+        var emptyRes = level.getBlockState(hostAbs).useItemOn(
+                survival.getMainHandItem(), level, survival, net.minecraft.world.InteractionHand.MAIN_HAND, hit);
+        helper.assertValueEqual(net.minecraft.world.ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION, emptyRes,
+                "空托盘右键控制器应直通");
+        helper.assertValueEqual(4, survival.getMainHandItem().getCount(), "空托盘数量不变");
+
+        ItemStack labelStack = io.github.muxue1230.mi.storage.neoforge.label.LabelItem.withText(
+                MiStorageBlocks.LABEL_ITEM.get(), "MAIN");
+        survival.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, labelStack);
+        var labelRes = level.getBlockState(hostAbs).useItemOn(
+                survival.getMainHandItem(), level, survival, net.minecraft.world.InteractionHand.MAIN_HAND, hit);
+        helper.assertValueEqual(net.minecraft.world.ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION, labelRes,
+                "标签右键控制器应直通给 LabelItem.useOn");
+        survival.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+
+        // 2. 创造玩家对着货架只读网格触发 ClickType.CLONE：不得复制带同 UUID 的托盘到光标
+        Player creative = helper.makeMockPlayer(net.minecraft.world.level.GameType.CREATIVE);
+        creative.getInventory().clearContent();
+        RackMenu menu = new RackMenu(0, creative.getInventory(), host);
+        menu.setCarried(ItemStack.EMPTY);
+        menu.clicked(RackMenu.GRID_START, 2, ClickType.CLONE, creative);
+        helper.assertTrue(menu.getCarried().isEmpty(), "创造中键不得从货架网格克隆带同 UUID 的托盘");
+
+        // 3. 补足 55 托翻到第 1 页后，由外部直接抽走第 55 托 → broadcastChanges 自动夹回第 0 页
+        for (int i = 0; i < RackMenu.GRID_SLOTS; i++) {
+            UUID id = registry.create(Items.IRON_INGOT, 64, null);
+            helper.assertTrue(host.insertPallet(registry.get(id)) >= 0, "补齐托盘");
+        }
+        helper.assertTrue(menu.clickMenuButton(creative, RackMenu.BUTTON_NEXT), "翻到第 1 页");
+        helper.assertValueEqual(1, menu.page(), "当前在第 1 页");
+        int lastLoc = menu.locAt(0);
+        helper.assertTrue(host.extractPallet(lastLoc) != null, "外部直接取走第 55 托");
+        menu.broadcastChanges();
+        helper.assertValueEqual(0, menu.page(), "外部缩页后 broadcastChanges 应自动夹回第 0 页");
+        helper.assertValueEqual(0, menu.dataPage(), "同步数据 dataPage 应为 0");
+
+        host.storage().drain();
+        creative.getInventory().clearContent();
+        helper.succeed();
+    }
 }

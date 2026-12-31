@@ -43,6 +43,7 @@ public class CrateBlockEntity extends BaseContainerBlockEntity
         implements ControlPoint, DataPointProvider, WorldlyContainer, PortRateLimit.Limited {
     private NonNullList<ItemStack> items;
     private ResourceLocation[] locks;
+    private final int[] faceSlots;
     private String label = "";
     /** 内容是否已经掉落过，避免 playerWillDestroy 与 onRemove 双掉。 */
     private boolean contentsDropped;
@@ -55,6 +56,10 @@ public class CrateBlockEntity extends BaseContainerBlockEntity
         int size = slots();
         this.items = NonNullList.withSize(size, ItemStack.EMPTY);
         this.locks = new ResourceLocation[size];
+        this.faceSlots = new int[size];
+        for (int i = 0; i < size; i++) {
+            this.faceSlots[i] = i;
+        }
     }
 
     public CrateTier tier() {
@@ -183,11 +188,7 @@ public class CrateBlockEntity extends BaseContainerBlockEntity
 
     @Override
     public int[] getSlotsForFace(Direction side) {
-        int[] all = new int[getContainerSize()];
-        for (int i = 0; i < all.length; i++) {
-            all[i] = i;
-        }
-        return all;
+        return faceSlots;
     }
 
     @Override

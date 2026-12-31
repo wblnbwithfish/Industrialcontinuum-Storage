@@ -38,6 +38,10 @@ class PalletPackingTest extends McTestBase {
         assertFalse(PalletPacking.isLooseStackable(null));
         assertFalse(PalletPacking.isLooseStackable(new ItemStack(Items.IRON_SWORD)), "不可堆叠物品不能码垛");
         assertFalse(PalletPacking.isLooseStackable(new ItemStack(Items.ENDER_PEARL)), "16 堆叠物品不是标准 64 堆叠");
+        ItemStack renamed = new ItemStack(Items.IRON_INGOT, 16);
+        renamed.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME,
+                net.minecraft.network.chat.Component.literal("Custom"));
+        assertFalse(PalletPacking.isLooseStackable(renamed), "带自定义组件的物品不能作为散件码垛（防组件丢失）");
     }
 
     @Test

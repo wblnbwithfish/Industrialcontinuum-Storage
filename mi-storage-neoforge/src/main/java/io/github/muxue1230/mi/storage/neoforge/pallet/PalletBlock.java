@@ -70,7 +70,9 @@ public class PalletBlock extends BaseEntityBlock {
     protected ItemInteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos,
                                               Player player, InteractionHand hand, BlockHitResult hit) {
         if (player.isSecondaryUseActive() || stack.isEmpty()
-                || stack.getItem() instanceof PalletItem || !PalletPacking.isLooseStackable(stack)) {
+                || stack.getItem() instanceof PalletItem
+                || stack.getItem() instanceof io.github.muxue1230.mi.storage.neoforge.label.LabelItem
+                || !PalletPacking.isLooseStackable(stack)) {
             return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
         }
         if (level.isClientSide) {

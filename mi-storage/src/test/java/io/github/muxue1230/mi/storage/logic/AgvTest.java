@@ -186,4 +186,21 @@ class AgvTest extends McTestBase {
         assertEquals(10, agv.z());
         assertEquals(3, agv.cargo().getCount(), "定位保留载货");
     }
+
+    @Test
+    void drainCargoForDropConservesCargoEvenWhileMoving() {
+        Agv agv = new Agv(0, 0);
+        assertTrue(agv.drainCargoForDrop().isEmpty(), "空车排空返回 EMPTY");
+        agv.load(new ItemStack(Items.IRON_INGOT, 24), false);
+        agv.assignRoute(route(new int[]{5, 0}));
+        agv.tick();
+        assertTrue(agv.moving(), "处于行驶中");
+        assertTrue(agv.unload(64, false).isEmpty(), "普通卸货在行驶中仍被拒绝");
+
+        ItemStack dropped = agv.drainCargoForDrop();
+        assertEquals(24, dropped.getCount(), "拆除排空在行驶中仍应守恒取出全部载货");
+        assertEquals(Items.IRON_INGOT, dropped.getItem());
+        assertTrue(agv.cargoEmpty(), "排空后载货清零");
+        assertTrue(agv.drainCargoForDrop().isEmpty(), "重复排空不再返回物品");
+    }
 }

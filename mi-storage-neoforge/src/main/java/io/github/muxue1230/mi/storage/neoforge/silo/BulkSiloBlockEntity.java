@@ -51,13 +51,8 @@ public class BulkSiloBlockEntity extends BlockEntity implements StorageHost, Con
     private static final String TAG_ARCH = "arch";
     private static final String TAG_LABEL = "label";
 
-    /** 尚未按几何容量建仓的读档暂存。 */
-    private record Pending(BulkMaterial material, long items, ArchState.Cause cause) {}
-
     @Nullable
     private SiloStore store;
-    @Nullable
-    private Pending pending;
     @Nullable
     private SiloGeometry.Shape shape;
     private String label = "";
@@ -119,20 +114,12 @@ public class BulkSiloBlockEntity extends BlockEntity implements StorageHost, Con
         }
         boolean changed = !Objects.equals(shape, next);
         shape = next;
-        if (next != null) {
-            if (pending != null) {
-                BulkMaterial material = pending.material();
-                SiloStore rebuilt = new SiloStore(material, capacityStacks(material));
-                rebuilt.restoreKeepingOverflow(pending.items(), pending.cause());
+        if (next != null && store != null) {
+            long cap = capacityStacks(store.material());
+            if (store.capacityStacks() != cap) {
+                SiloStore rebuilt = new SiloStore(store.material(), cap);
+                rebuilt.restoreKeepingOverflow(store.items(), store.arch().cause());
                 store = rebuilt;
-                pending = null;
-            } else if (store != null) {
-                long cap = capacityStacks(store.material());
-                if (store.capacityStacks() != cap) {
-                    SiloStore rebuilt = new SiloStore(store.material(), cap);
-                    rebuilt.restoreKeepingOverflow(store.items(), store.arch().cause());
-                    store = rebuilt;
-                }
             }
         }
         if (changed) {
@@ -186,6 +173,9 @@ public class BulkSiloBlockEntity extends BlockEntity implements StorageHost, Con
         }
         boolean cleared = store.vibrate();
         if (cleared) {
+            if (store.items() <= 0L) {
+                store = null;
+            }
             setChanged();
         }
         return cleared;
@@ -198,6 +188,9 @@ public class BulkSiloBlockEntity extends BlockEntity implements StorageHost, Con
         }
         for (Direction dir : Direction.values()) {
             BlockPos neighborPos = worldPosition.relative(dir);
+            if (!level.isLoaded(neighborPos)) {
+                continue;
+            }
             BlockState neighborState = level.getBlockState(neighborPos);
             if (neighborState.getBlock() instanceof VibratorBlock
                     && neighborState.getValue(VibratorBlock.POWERED)) {
@@ -221,11 +214,10 @@ public class BulkSiloBlockEntity extends BlockEntity implements StorageHost, Con
         long remaining = items();
         if (item == null || remaining <= 0L) {
             store = null;
-            pending = null;
             return;
         }
+        int maxStack = Math.max(1, new ItemStack(item).getMaxStackSize());
         while (remaining > 0L) {
-            int maxStack = Math.max(1, new ItemStack(item).getMaxStackSize());
             int count = (int) Math.min(maxStack, remaining);
             ItemStack stack = new ItemStack(item, count);
             if (level instanceof ServerLevel serverLevel) {
@@ -236,14 +228,13 @@ public class BulkSiloBlockEntity extends BlockEntity implements StorageHost, Con
             remaining -= count;
         }
         store = null;
-        pending = null;
     }
 
     // ---------------- ItemEndpoint ----------------
 
     @Override
     public ItemStack insert(ItemStack stack, boolean simulate) {
-        if (stack.isEmpty() || !formed()) {
+        if (stack.isEmpty() || !formed() || !stack.getComponentsPatch().isEmpty()) {
             return stack;
         }
         BulkMaterial material = BulkMaterialRegistry.get(stack.getItem());
@@ -296,6 +287,9 @@ public class BulkSiloBlockEntity extends BlockEntity implements StorageHost, Con
         long taken = store.discharge(want);
         if (taken <= 0) {
             return ItemStack.EMPTY;
+        }
+        if (store.items() <= 0L) {
+            store = null;
         }
         setChanged();
         ItemStack out = new ItemStack(item, (int) taken);
@@ -429,13 +423,10 @@ public class BulkSiloBlockEntity extends BlockEntity implements StorageHost, Con
         if (!label.isEmpty()) {
             tag.putString(TAG_LABEL, label);
         }
-        BulkMaterial material = store != null ? store.material() : (pending != null ? pending.material() : null);
-        if (material != null) {
-            long items = store != null ? store.items() : pending.items();
-            ArchState.Cause cause = store != null ? store.arch().cause() : pending.cause();
-            tag.putString(TAG_ITEM, BuiltInRegistries.ITEM.getKey(material.item()).toString());
-            tag.putLong(TAG_ITEMS, items);
-            tag.putString(TAG_ARCH, cause.name());
+        if (store != null) {
+            tag.putString(TAG_ITEM, BuiltInRegistries.ITEM.getKey(store.material().item()).toString());
+            tag.putLong(TAG_ITEMS, store.items());
+            tag.putString(TAG_ARCH, store.arch().cause().name());
         }
     }
 
@@ -444,7 +435,6 @@ public class BulkSiloBlockEntity extends BlockEntity implements StorageHost, Con
         super.loadAdditional(tag, registries);
         label = tag.getString(TAG_LABEL);
         store = null;
-        pending = null;
         if (tag.contains(TAG_ITEM)) {
             ResourceLocation id = ResourceLocation.tryParse(tag.getString(TAG_ITEM));
             if (id != null && BuiltInRegistries.ITEM.containsKey(id)) {
@@ -456,7 +446,13 @@ public class BulkSiloBlockEntity extends BlockEntity implements StorageHost, Con
                     } catch (IllegalArgumentException ignored) {
                         // 未知原因按未堵塞处理
                     }
-                    pending = new Pending(material, Math.max(0L, tag.getLong(TAG_ITEMS)), cause);
+                    long loadedItems = Math.max(0L, tag.getLong(TAG_ITEMS));
+                    if (loadedItems > 0L || cause != ArchState.Cause.NONE) {
+                        // 未成型时先按最小容量物化并保留全部存量：允许未成型出料与拆除掉落守恒；成型后 revalidateShape 自动按真容量重建
+                        SiloStore restored = new SiloStore(material, 1L);
+                        restored.restoreKeepingOverflow(loadedItems, cause);
+                        store = restored;
+                    }
                 }
             }
         }

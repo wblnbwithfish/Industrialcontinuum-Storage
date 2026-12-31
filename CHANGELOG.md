@@ -2,6 +2,15 @@
 
 ## 未发布（接手整理）
 
+### 深度检查、守恒修复与边界优化
+
+- **AGV 回收与行驶中载货守恒**：`Agv` 新增 `drainCargoForDrop()` 无视行驶态排空载货；`AgvEntity` 修复行驶中拆除/销毁调 `unload` 返回空导致丢货的问题，新增 `hurt()` 左键敲拆回收（生存返 `agv_spawn_egg` + 无论模式载货守恒）、`getPickResult()` 中键取物、行进方向自动转向 `yRot` 与客户端交互预测；新增单测与 GameTest；
+- **叉车物理/边界加固**：`ForkliftEntity` 覆写 `removePassenger()` 下车立即清零油门/转向与残余 `forwardSpeed`（防客户端重上车猛冲）；`pickFrom`/`placeInto` 校验 `isInWorldBounds`/`isLoaded` 与 `setBlockAndUpdate` 返回值防止放置失败吞托；`hurt()` 客户端与骑乘防误拆对齐；
+- **GUI 防吞货修复**：`AbstractStorageMenu` 新增 `storageSlotMaxStackSize` 钩子并在 `PalletMachineMenu` 将托盘槽单格上限设为 1（修复界面点击/Shift 搬运多只空托盘被 `setItem` 静默截断吞货）；`RackMenu` 插入槽覆写 `mayPlace=false`/`mayPickup=false` 防止 `ClickType.SWAP`/`QUICK_CRAFT` 把物品写入空 `HolderContainer` 吞掉，取空末页时自动夹回合法页码；
+- **散料换料与未成型大容器守恒**：`SiloBlockEntity`、`BulkSiloBlockEntity`、`YardStakeBlockEntity` 排空至 0 时释放 `store = null`，修复曾经装过一种散料清空后永久锁死拒收其他散料的缺陷；`BulkSiloBlockEntity` 与 `SphereTankBlockEntity` 读档未成型时直接物化保留存量（移除死 `pending` 路径），修复未成型读档后无法出料以及拆控制器静默丢货（未成型球罐拆罐后同步清空 `tank` NBT）；
+- **客户端同步、区块边界与零分配优化**：`SphereTankBlock` 扳手修复客户端改查 `displayRuptured()` 与服务端对齐；`RollerBlockEntity` / `SorterBlockEntity` / `AccessPortBlockEntity` 邻接查询前增 `isLoaded` 护栏防区块边界强制加载；`TankDropSink` / `AtmTankBlockEntity` 流体外溢补 `isInWorldBounds` 校验；`CrateBlockEntity` 缓存 `faceSlots` 避免漏斗每 tick 重复分配数组；
+- 同步 `tools/gen_manual.py` 重生成 `docs/MANUAL.md`；绿基线升级为 **241 单测（40 类，0 失败/错误/跳过）+ 185 GameTest + `balance_check.py` + 四阶段 `ci_check.py`**。
+
 ### 叉车 · 工业叉车全套重构（汽车式 WASD 驾驶、物理碰撞、左键回收与动态门架升降）
 
 - `ForkliftEntity` 开启真实重力与方块碰撞（移除 `noPhysics = true`，`maxUpStep() = 0.6F` 爬半砖），重构为汽车式操控（W 加速前进、S 刹车并倒车、A/D 转向且倒车反向、松手滑行刹停、不随鼠标视角乱跑），补齐 `lerpTo` 插值与 `getControllingPassenger()` 联动原版载具同步包；

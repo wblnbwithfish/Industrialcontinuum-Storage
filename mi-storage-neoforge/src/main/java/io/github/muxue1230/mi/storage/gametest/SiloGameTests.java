@@ -91,6 +91,12 @@ public final class SiloGameTests {
         // 非散料拒收
         helper.assertValueEqual(64, top.insertItem(0, new ItemStack(Items.IRON_INGOT, 64), false).getCount(),
                 "非散料应整份退回");
+        // 带自定义组件的散料拒收（防止静默剥离重命名/NBT）
+        ItemStack namedSand = new ItemStack(Items.SAND, 16);
+        namedSand.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME,
+                net.minecraft.network.chat.Component.literal("Special Sand"));
+        helper.assertValueEqual(16, silo.insert(namedSand, false).getCount(),
+                "带自定义组件的散料应整份退回，不得剥离组件");
         helper.assertValueEqual(0L, silo.items(), "拒收后应为空仓");
 
         // 先装沙
@@ -100,7 +106,13 @@ public final class SiloGameTests {
                 "异种散料应整份退回");
         helper.assertTrue(silo.storedItem() == Items.SAND, "仓内仍应是沙");
         helper.assertValueEqual(64L, silo.items(), "异种退回后存量不变");
-        // 清空料仓：避免用例清理区域拆除料仓时把存量灌入全局掉落队列影响并发用例
+        // 清空料仓后应允许换装另一种散料（一仓一料，换料需先清空）
+        while (!silo.extract(s -> true, 64, false).isEmpty()) {}
+        helper.assertTrue(silo.storedItem() == null, "清空后 storedItem 应归 null");
+        helper.assertTrue(top.insertItem(0, new ItemStack(Items.GRAVEL, 32), false).isEmpty(),
+                "清空后应可换装砾石");
+        helper.assertTrue(silo.storedItem() == Items.GRAVEL, "换料后应记录砾石");
+        helper.assertValueEqual(32L, silo.items(), "换料后存量 32");
         while (!silo.extract(s -> true, 64, false).isEmpty()) {}
         helper.succeed();
     }

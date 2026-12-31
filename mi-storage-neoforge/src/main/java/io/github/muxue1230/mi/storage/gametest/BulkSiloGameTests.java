@@ -284,4 +284,58 @@ public final class BulkSiloGameTests {
         }
         helper.succeed();
     }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 200)
+    public void bulk_silo_empty_switches_material_and_unformed_load_conserves_contents(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos rel = new BlockPos(3, 1, 3);
+        helper.setBlock(rel, MiStorageBlocks.BULK_SILO.get());
+        for (int[] cell : SiloGeometry.ringOffsets(5)) {
+            for (int y = 0; y < 8; y++) {
+                helper.setBlock(rel.offset(cell[0], y, cell[1]), MiStorageBlocks.SILO_SHELL.get());
+            }
+        }
+        BlockPos abs = helper.absolutePos(rel);
+        BulkSiloBlockEntity silo = (BulkSiloBlockEntity) level.getBlockEntity(abs);
+        helper.assertTrue(silo.formed(), "成型");
+
+        // 1. 装沙 → 排空 → 允许换装砾石
+        helper.assertTrue(silo.insert(new ItemStack(Items.SAND, 64), false).isEmpty(), "装 64 沙");
+        helper.assertValueEqual(64, silo.insert(new ItemStack(Items.GRAVEL, 64), false).getCount(),
+                "非空时拒收异种砾石");
+        helper.assertValueEqual(64, silo.extract(s -> true, 64, false).getCount(), "排空 64 沙");
+        helper.assertTrue(silo.storedItem() == null, "排空后 storedItem 应为 null");
+        helper.assertTrue(silo.insert(new ItemStack(Items.GRAVEL, 96), false).isEmpty(),
+                "排空后应允许换装 96 砾石");
+        helper.assertValueEqual(Items.GRAVEL, silo.storedItem(), "换料后记录砾石");
+
+        // 2. 存档后拆外壳令其未成型，读档进未成型控制器：仍可出料，且拆除时 100% 掉落守恒
+        CompoundTag saved = silo.saveWithFullMetadata(level.registryAccess());
+        while (silo.items() > 0L) {
+            silo.extract(s -> true, 64, false);
+        }
+        for (int[] cell : SiloGeometry.ringOffsets(5)) {
+            for (int y = 0; y < 8; y++) {
+                helper.setBlock(rel.offset(cell[0], y, cell[1]), Blocks.AIR.defaultBlockState());
+            }
+        }
+        helper.setBlock(rel, Blocks.AIR.defaultBlockState());
+        helper.setBlock(rel, MiStorageBlocks.BULK_SILO.get());
+        BulkSiloBlockEntity unformed = (BulkSiloBlockEntity) level.getBlockEntity(abs);
+        unformed.loadWithComponents(saved, level.registryAccess());
+        helper.assertFalse(unformed.formed(), "无外壳时应未成型");
+        helper.assertValueEqual(96L, unformed.items(), "未成型读档应保留 96 砾石");
+        helper.assertValueEqual(Items.GRAVEL, unformed.storedItem(), "未成型读档应保留散料种类");
+        helper.assertValueEqual(32, unformed.extract(s -> true, 32, false).getCount(),
+                "未成型读档应允许出料 32 砾石");
+        helper.assertValueEqual(64L, unformed.items(), "剩余 64 砾石");
+
+        helper.assertTrue(level.destroyBlock(abs, false), "拆除未成型控制器应成功");
+        GametestWait.waitUntil(helper,
+                () -> DropProbe.count(level, abs, Items.GRAVEL) >= 64L, 100, () -> {
+            long dropped = DropProbe.take(level, abs, Items.GRAVEL);
+            helper.assertValueEqual(64L, dropped, "未成型读档后拆除应守恒掉落剩余 64 砾石");
+            helper.succeed();
+        });
+    }
 }

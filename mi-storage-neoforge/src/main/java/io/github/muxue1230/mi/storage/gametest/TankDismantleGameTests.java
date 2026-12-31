@@ -142,12 +142,12 @@ public final class TankDismantleGameTests {
             helper.assertTrue(sphere != null, "球罐方块实体应存在");
             sphere.loadWithComponents(pendingSphereTag(level, 4200L), level.registryAccess());
             helper.assertFalse(sphere.formed(), "无球壳时不成型");
-            helper.assertTrue(sphere.tank() == null, "未成型读档应处于 pending 状态");
+            helper.assertValueEqual(4200L, sphere.amount(), "未成型读档应直接物化并保留 4200 mB 存量");
             breakAsPlayer(helper, rel, survival);
-            helper.assertValueEqual(4, countWaterAround(level, abs), "pending-NBT 4200 mB 应外泄 4 格水源");
-            helper.assertFalse(sphere.dropContents(level, abs), "pending 已清，重复 dropContents 返回 false");
+            helper.assertValueEqual(4, countWaterAround(level, abs), "未成型球罐 4200 mB 应外泄 4 格水源");
+            helper.assertFalse(sphere.dropContents(level, abs), "存量已清，重复 dropContents 返回 false");
             CompoundTag afterBreak = sphere.saveWithoutMetadata(level.registryAccess());
-            helper.assertFalse(afterBreak.contains("tank"), "拆罐后 pending NBT 应已被清除");
+            helper.assertFalse(afterBreak.contains("tank"), "拆罐后 tank NBT 应已被清除");
         } finally {
             clearArea(helper, rel);
         }

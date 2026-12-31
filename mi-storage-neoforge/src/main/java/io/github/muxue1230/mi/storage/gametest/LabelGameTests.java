@@ -162,6 +162,31 @@ public final class LabelGameTests {
         gate.writeDataPoints(sink);
         helper.assertValueEqual("ZONE-COLD", labelPoint.toString(), "数据点 label 应为托盘标签");
         gate.extract(s -> true, 1, false);
+
+        // 空白标签右键托盘方块 / 标签右键 ASRS 方块均应直通，不得被 ManualIO 或 PalletBlock 吞成货物
+        net.minecraft.world.entity.player.Player player = helper.makeMockPlayer(net.minecraft.world.level.GameType.SURVIVAL);
+        BlockPos palletAbs = helper.absolutePos(palletRel);
+        ItemStack blankLabel = new ItemStack(MiStorageBlocks.LABEL_ITEM.get());
+        player.setItemInHand(InteractionHand.MAIN_HAND, blankLabel);
+        var palletRes = level.getBlockState(palletAbs).useItemOn(
+                player.getMainHandItem(), level, player, InteractionHand.MAIN_HAND,
+                new BlockHitResult(Vec3.atCenterOf(palletAbs), Direction.UP, palletAbs, false));
+        helper.assertValueEqual(net.minecraft.world.ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION,
+                palletRes, "空白标签右键托盘方块应直通给 LabelItem.useOn");
+        helper.assertValueEqual(1, player.getMainHandItem().getCount(), "空白标签不应被装上托盘");
+
+        BlockPos asrsRel = new BlockPos(4, 1, 4);
+        helper.setBlock(asrsRel, MiStorageBlocks.ASRS_SINGLE.get().defaultBlockState());
+        BlockPos asrsAbs = helper.absolutePos(asrsRel);
+        ItemStack asrsLabel = LabelItem.withText(MiStorageBlocks.LABEL_ITEM.get(), "ASRS-1");
+        player.setItemInHand(InteractionHand.MAIN_HAND, asrsLabel);
+        var asrsRes = level.getBlockState(asrsAbs).useItemOn(
+                player.getMainHandItem(), level, player, InteractionHand.MAIN_HAND,
+                new BlockHitResult(Vec3.atCenterOf(asrsAbs), Direction.UP, asrsAbs, false));
+        helper.assertValueEqual(net.minecraft.world.ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION,
+                asrsRes, "标签右键 ASRS 应直通给 LabelItem.useOn，不得被 ManualIO 吞进库存");
+        helper.assertValueEqual(1, player.getMainHandItem().getCount(), "标签不应被吞进 ASRS");
+        player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
         helper.succeed();
     }
 }

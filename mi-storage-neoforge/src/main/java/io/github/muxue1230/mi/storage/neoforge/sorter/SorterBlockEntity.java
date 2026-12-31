@@ -241,7 +241,11 @@ public class SorterBlockEntity extends BlockEntity implements ItemEndpoint, Cont
         PalletRecord record = id == null ? null : PalletRegistry.get(level).get(id);
         Direction target = outputDirection(routeFace(record));
 
-        BlockEntity be = level.getBlockEntity(worldPosition.relative(target));
+        BlockPos targetPos = worldPosition.relative(target);
+        if (!level.isLoaded(targetPos)) {
+            return false;
+        }
+        BlockEntity be = level.getBlockEntity(targetPos);
         if (be instanceof RollerBlockEntity next) {
             return next.insert(unit.copy(), false).isEmpty();
         }

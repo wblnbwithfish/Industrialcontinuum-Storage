@@ -42,6 +42,11 @@ public class PalletMachineMenu extends AbstractStorageMenu {
     }
 
     @Override
+    protected int storageSlotMaxStackSize(int index) {
+        return index == PalletMachineBlockEntity.PALLET_SLOT ? 1 : -1;
+    }
+
+    @Override
     public ItemStack quickMoveStack(Player player, int index) {
         return quickMove(player, index, storageSlots());
     }

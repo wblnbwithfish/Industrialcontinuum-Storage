@@ -201,6 +201,16 @@ public final class Agv {
         return out;
     }
 
+    /** 拆除/破坏掉落专用：无论是否行驶中都取出并清空全部载货（保证守恒）。 */
+    public ItemStack drainCargoForDrop() {
+        if (cargo.isEmpty()) {
+            return ItemStack.EMPTY;
+        }
+        ItemStack out = cargo.copy();
+        cargo = ItemStack.EMPTY;
+        return out;
+    }
+
     public CompoundTag save(HolderLookup.Provider registries) {
         CompoundTag tag = new CompoundTag();
         tag.putInt("x", x);

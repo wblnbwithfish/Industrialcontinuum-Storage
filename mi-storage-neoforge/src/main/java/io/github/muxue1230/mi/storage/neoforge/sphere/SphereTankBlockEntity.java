@@ -44,9 +44,6 @@ public class SphereTankBlockEntity extends BlockEntity implements FluidEndpoint,
 
     @Nullable
     private SphereTank tank;
-    /** 尚未按几何容量建罐的读档暂存（原样保存的 SphereTank tag）。 */
-    @Nullable
-    private CompoundTag pending;
     @Nullable
     private SphereGeometry.Shape shape;
     private String label = "";
@@ -72,31 +69,19 @@ public class SphereTankBlockEntity extends BlockEntity implements FluidEndpoint,
         contentsDropped = true;
     }
 
-    /** 拆除球罐时外泄剩余液体（含尚未成型的 pending NBT 存量）并清空库存。 */
+    /** 拆除球罐时外泄剩余液体（含未成型读档保留的存量）并清空库存。 */
     public boolean dropContents(Level level, BlockPos pos) {
         if (contentsDropped) {
             return false;
         }
         contentsDropped = true;
-        if (tank == null && pending != null) {
-            long cap = Math.max(1L, shape != null ? shape.capacityMb() : 1L);
-            SphereTank materialized = new SphereTank(cap);
-            materialized.loadKeepingOverflow(pending);
-            pending = null;
-            if (materialized.isEmpty()) {
-                setChanged();
-                return false;
-            }
-            materialized.dismantle(TankDropSink.liquid(level, pos));
-            setChanged();
-            syncToClient();
-            return true;
-        }
-        pending = null;
         if (tank == null || tank.isEmpty()) {
             return false;
         }
         tank.dismantle(TankDropSink.liquid(level, pos));
+        if (shape == null) {
+            tank = null;
+        }
         setChanged();
         syncToClient();
         return true;
@@ -192,18 +177,11 @@ public class SphereTankBlockEntity extends BlockEntity implements FluidEndpoint,
         }
         boolean changed = !Objects.equals(shape, next);
         shape = next;
-        if (next != null) {
-            if (pending != null) {
-                SphereTank rebuilt = new SphereTank(next.capacityMb());
-                rebuilt.loadKeepingOverflow(pending);
-                tank = rebuilt;
-                pending = null;
-            } else if (tank != null && tank.capacity() != next.capacityMb()) {
-                CompoundTag saved = tank.save();
-                SphereTank rebuilt = new SphereTank(next.capacityMb());
-                rebuilt.loadKeepingOverflow(saved);
-                tank = rebuilt;
-            }
+        if (next != null && tank != null && tank.capacity() != next.capacityMb()) {
+            CompoundTag saved = tank.save();
+            SphereTank rebuilt = new SphereTank(next.capacityMb());
+            rebuilt.loadKeepingOverflow(saved);
+            tank = rebuilt;
         }
         if (changed) {
             setChanged();
@@ -368,8 +346,6 @@ public class SphereTankBlockEntity extends BlockEntity implements FluidEndpoint,
         }
         if (tank != null) {
             tag.put(TAG_TANK, tank.save());
-        } else if (pending != null) {
-            tag.put(TAG_TANK, pending.copy());
         }
     }
 
@@ -384,7 +360,14 @@ public class SphereTankBlockEntity extends BlockEntity implements FluidEndpoint,
         }
         label = tag.getString(TAG_LABEL);
         tank = null;
-        pending = tag.contains(TAG_TANK) ? tag.getCompound(TAG_TANK).copy() : null;
+        if (tag.contains(TAG_TANK)) {
+            // 未成型时先按最小容量物化并保留全部存量/损毁态：允许未成型出料、修复与拆除守恒；成型后 revalidateShape 自动按真容积重建
+            SphereTank restored = new SphereTank(1L);
+            restored.loadKeepingOverflow(tag.getCompound(TAG_TANK));
+            if (!restored.isEmpty() || restored.ruptured() || restored.vented() > 0L || restored.overflowed() > 0L) {
+                tank = restored;
+            }
+        }
         revalidateShape(false);
     }
 

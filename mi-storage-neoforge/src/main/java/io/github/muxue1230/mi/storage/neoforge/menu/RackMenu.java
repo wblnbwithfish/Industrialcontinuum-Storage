@@ -57,6 +57,9 @@ public class RackMenu extends AbstractStorageMenu {
     private final int[] syncedData = new int[4];
     private int page;
     private boolean frozen;
+    /** 广播期间复用的占用库位快照，避免 broadcastChanges 内 54 个槽位各扫全库一次。 */
+    @Nullable
+    private List<Integer> broadcastLocsSnapshot;
 
     /** 客户端/服务端同步的汇总数据：occupied / free / page / pageCount。 */
     private final ContainerData data = new ContainerData() {
@@ -65,6 +68,7 @@ public class RackMenu extends AbstractStorageMenu {
             if (storage == null) {
                 return index >= 0 && index < syncedData.length ? syncedData[index] : 0;
             }
+            clampPage();
             return switch (index) {
                 case 0 -> storage.index().occupied();
                 case 1 -> storage.index().free();
@@ -107,8 +111,18 @@ public class RackMenu extends AbstractStorageMenu {
             throw new IllegalStateException("货架 GUI 需要服务端世界才能访问 RackStorage");
         }
 
-        // idx 0：插入槽（只作视觉落点，实际逻辑在 clicked() 里）
-        this.addSlot(new Slot(((HolderContainer) this.container), 0, INSERT_X, INSERT_Y));
+        // idx 0：插入槽（只作视觉落点，实际逻辑在 clicked() 里；禁止原版 SWAP/QUICK_CRAFT 写入以免吞物品）
+        this.addSlot(new Slot(((HolderContainer) this.container), 0, INSERT_X, INSERT_Y) {
+            @Override
+            public boolean mayPlace(ItemStack stack) {
+                return false;
+            }
+
+            @Override
+            public boolean mayPickup(Player player) {
+                return false;
+            }
+        });
         // idx 1..54：占用网格，只读
         for (int i = 0; i < GRID_SLOTS; i++) {
             int row = i / GRID_COLS;
@@ -141,6 +155,7 @@ public class RackMenu extends AbstractStorageMenu {
     }
 
     public int page() {
+        clampPage();
         return page;
     }
 
@@ -149,6 +164,27 @@ public class RackMenu extends AbstractStorageMenu {
             return 1;
         }
         return Math.max(1, (storage.index().occupied() + GRID_SLOTS - 1) / GRID_SLOTS);
+    }
+
+    private void clampPage() {
+        if (storage != null) {
+            page = Math.max(0, Math.min(page, pageCount() - 1));
+        }
+    }
+
+    @Override
+    public void broadcastChanges() {
+        if (storage == null) {
+            super.broadcastChanges();
+            return;
+        }
+        clampPage();
+        broadcastLocsSnapshot = occupiedLocs();
+        try {
+            super.broadcastChanges();
+        } finally {
+            broadcastLocsSnapshot = null;
+        }
     }
 
     /** 翻页按钮 id：0 = 上一页，1 = 下一页。 */
@@ -223,8 +259,9 @@ public class RackMenu extends AbstractStorageMenu {
 
     /** 第 {@code slotInPage} 个网格槽对应的库位；越界返回 -1。 */
     public int locAt(int slotInPage) {
+        clampPage();
         int index = page * GRID_SLOTS + slotInPage;
-        List<Integer> locs = occupiedLocs();
+        List<Integer> locs = broadcastLocsSnapshot != null ? broadcastLocsSnapshot : occupiedLocs();
         return index >= 0 && index < locs.size() ? locs.get(index) : -1;
     }
 
@@ -259,6 +296,10 @@ public class RackMenu extends AbstractStorageMenu {
             return;
         }
         if (clickType != ClickType.PICKUP) {
+            // 货架插入槽与只读网格槽禁止 CLONE（防创造中键复制带同 UUID 的托盘）、SWAP、THROW 等原版操作
+            if (slotId >= INSERT_SLOT && slotId < PLAYER_START && clickType != ClickType.QUICK_CRAFT) {
+                return;
+            }
             super.clicked(slotId, button, clickType, player);
             return;
         }
@@ -334,6 +375,7 @@ public class RackMenu extends AbstractStorageMenu {
             return;
         }
         giveToPlayer(player, pallet);
+        page = Math.max(0, Math.min(page, pageCount() - 1));
         broadcastChanges();
     }
 

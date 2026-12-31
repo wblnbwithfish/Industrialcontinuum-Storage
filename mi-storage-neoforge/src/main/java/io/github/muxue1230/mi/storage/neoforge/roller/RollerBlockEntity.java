@@ -177,6 +177,9 @@ public class RollerBlockEntity extends BlockEntity implements ItemEndpoint, Cont
 
     private boolean tryPushForward(ServerLevel level) {
         BlockPos target = worldPosition.relative(facing());
+        if (!level.isLoaded(target)) {
+            return false;
+        }
         BlockEntity be = level.getBlockEntity(target);
         if (be instanceof RollerBlockEntity next) {
             return next.insert(unit.copy(), false).isEmpty();
@@ -198,6 +201,9 @@ public class RollerBlockEntity extends BlockEntity implements ItemEndpoint, Cont
 
     private void tryPullFromBehind(ServerLevel level) {
         BlockPos behind = worldPosition.relative(facing().getOpposite());
+        if (!level.isLoaded(behind)) {
+            return;
+        }
         BlockEntity be = level.getBlockEntity(behind);
         ItemStack pulled = ItemStack.EMPTY;
         if (be instanceof RollerBlockEntity prev) {

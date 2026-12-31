@@ -275,7 +275,7 @@ public class YardStakeBlockEntity extends BlockEntity implements StorageHost, Co
     /** 只收散料、一堆场一料；容量满只收一部分，余量退回。真实入库推 STORE 事件。 */
     @Override
     public ItemStack insert(ItemStack stack, boolean simulate) {
-        if (stack.isEmpty()) {
+        if (stack.isEmpty() || !stack.getComponentsPatch().isEmpty()) {
             return stack;
         }
         BulkMaterial material = BulkMaterialRegistry.get(stack.getItem());
@@ -340,6 +340,9 @@ public class YardStakeBlockEntity extends BlockEntity implements StorageHost, Co
         long taken = master.store.discharge(want);
         if (taken <= 0) {
             return ItemStack.EMPTY;
+        }
+        if (master.store.items() <= 0L) {
+            master.store = null;
         }
         master.setChanged();
         ItemStack out = new ItemStack(item, (int) taken);
@@ -536,14 +539,19 @@ public class YardStakeBlockEntity extends BlockEntity implements StorageHost, Co
             syncDirectory();
             return;
         }
-        YardStore restored = new YardStore(material);
         ArchState.Cause cause = ArchState.Cause.NONE;
         try {
             cause = ArchState.Cause.valueOf(tag.getString(TAG_ARCH));
         } catch (IllegalArgumentException ignored) {
             // 未知原因按未堵塞处理
         }
-        restored.restore(tag.getLong(TAG_ITEMS), cause);
+        long loadedItems = Math.max(0L, tag.getLong(TAG_ITEMS));
+        if (loadedItems <= 0L && cause == ArchState.Cause.NONE) {
+            syncDirectory();
+            return;
+        }
+        YardStore restored = new YardStore(material);
+        restored.restore(loadedItems, cause);
         store = restored;
         syncDirectory();
     }

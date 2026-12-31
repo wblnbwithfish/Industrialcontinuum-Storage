@@ -200,7 +200,7 @@ public class AtmTankBlockEntity extends BlockEntity implements FluidEndpoint, Co
                         continue;
                     }
                     BlockPos spillPos = worldPosition.offset(dx, dy, dz);
-                    if (!serverLevel.isLoaded(spillPos)) {
+                    if (!serverLevel.isInWorldBounds(spillPos) || !serverLevel.isLoaded(spillPos)) {
                         continue;
                     }
                     if (serverLevel.getBlockState(spillPos).canBeReplaced()) {
