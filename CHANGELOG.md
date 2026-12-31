@@ -2,6 +2,12 @@
 
 ## 未发布（接手整理）
 
+### 依赖与联测 · 升级 Core `0.8.3` 与 `mi-api 0.10.0`（Issue #2 闭环）
+
+- 升级 `mi_api_version=0.10.0`、`mods.toml` 运行期要求 `mi [0.8.3,)`，CI 默认拉取官方发布 `industrial-continuum-neoforge-0.8.3.jar`（已通过 SHA-256 校验）；
+- 新增 GameTest `CryoTankGameTests.cryo_tank_powered_by_core_lv_cable_suppresses_boil_off`：验证 `MiApi.ports().energy(...)` 识别低温储罐公开 `EnergyPort`，并通过 `mi:creative_generator → mi:lv_cable → mi_storage:cryo_tank` 真电网供电完全抑制蒸发，断线耗尽后恢复蒸发且守恒；
+- 绿基线升级为 **240 单测（40 类，0 失败/错误/跳过）+ 176 GameTest + `balance_check.py` + 四阶段 `ci_check.py`**（Core `0.8.3` / `mi-api 0.10.0`）。
+
 ### 低温储罐 · 重构为 MI 原生 `EnergyPort`（J / W），移除 NeoForge FE
 
 - `CryoTank` 与 `CryoTankBlockEntity` 直接实现公开 `io.github.muxue1230.mi.api.energy.EnergyPort`（`EnergyMedium.ELECTRIC`、`VoltageTier.LV` 400 V、`CurrentType.ANY`，仅接收不输出），默认缓冲 `DEFAULT_ENERGY_CAPACITY_JOULES = 25000L`（25 kJ）、额定保冷功率 `DEFAULT_COOLING_POWER_WATTS = 2000L`（2 kW = `100 J/tick`，小功率 `1..19 W` 保底 `1 J/tick`），存档 `"energy"` 字段改用 `long`（兼容旧 `IntTag`）；

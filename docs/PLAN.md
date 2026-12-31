@@ -16,9 +16,9 @@ MI: Storage 是 MI Core 的**独立衍生模组**（独立仓库 / jar，硬前�
 | 项 | 状态 |
 |---|---|
 | 技术栈 | MC 1.21.1 · NeoForge 21.1.268 · Java 21 · Mojmap+Parchment 2024.11.17 · MDG 2.0.149 · Gradle 9.2.1 |
-| mi-api | **0.9.0**，走 Core 公开 Maven（`https://raw.githubusercontent.com/MuXue1230-owo/IndustrialContinuum/maven`） |
-| Core 运行期 | **0.8.2**（`libs/industrial-continuum-neoforge-0.8.2.jar`，mod_id `mi`，`mods.toml` 要求 `[0.8.2,)`）：全设施、发电/电网/传动、管道泵阀、基础控制器+传感器+数据线缆、传送带/分拣器/机械臂、PLC 运行时（`PlcBlock` / `PlcRequests` / `PlcApi` 事件转发）等 |
-| S0 / 0.9.0 接口 | ✅ inventory / plc（`postEvent` / `subscribe`）/ storage（含 `removeListener`）/ port 契约与限速 / 流体状态(压力·纯度·`VesselSafety`) / 排队掉落 / `DropSink.fluid(TemperedFluid)` / `StructureApi` 查询（`structureAt` / `membersAt` / `logicAt` / `onFluidSpill` / `spilledFluidAt`） / 单位常量 / `WearView` / `DataLabeled` / `ControlPoint` |
+| mi-api | **0.10.0**，走 Core 公开 Maven（`https://raw.githubusercontent.com/MuXue1230-owo/IndustrialContinuum/maven`） |
+| Core 运行期 | **0.8.3**（`libs/industrial-continuum-neoforge-0.8.3.jar`，mod_id `mi`，`mods.toml` 要求 `[0.8.3,)`）：全设施、发电/电网/传动（含公开 `EnergyPort` 适配）、管道泵阀、基础控制器+传感器+数据线缆、传送带/分拣器/机械臂、PLC 运行时（`PlcBlock` / `PlcRequests` / `PlcApi` 事件转发）等 |
+| S0 / 0.9.0 / 0.10.0 接口 | ✅ inventory / plc（`postEvent` / `subscribe`）/ storage（含 `removeListener`）/ port 契约与限速（含 `MiApi.ports()` 端口查询）/ `EnergyPort` 电网直连 / 流体状态(压力·纯度·`VesselSafety`) / 排队掉落 / `DropSink.fluid(TemperedFluid)` / `StructureApi` 查询（`structureAt` / `membersAt` / `logicAt` / `onFluidSpill` / `spilledFluidAt`） / 单位常量 / `WearView` / `DataLabeled` / `ControlPoint` |
 | PLC 本体 | ✅ Core 0.8.2 已带 PLC 运行时：注册的 `PlcCommand` 由 `WorldIo` 世界内分发，带预算与 PENDING state 重试；`StorageApi.fire` 自动转发至 PLC 事件；`ScanGateBlockEntity` 命中过滤经 `PlcApi.postEvent` 推送自定义事件 → S2b 阻塞解除 |
 | GUI 框架 / 控制器外部扩展钩子 / 网络包同步 | ❌ `StructureApi.newController` 的 Core `ControllerBlockEntity` 未实现 `ControlPoint`/`DataPointProvider` 且无自定义 GUI 钩子 → Storage 自建 GUI/payload 同步，并暂保留 `RackControllerBlockEntity`（同时通过 `MultiblockRackLookup` 经 `StructureApi.structureAt`/`logicAt` 兼容多方块 `RackLogic`） |
 | 管网压差流量 / 保温·加热 | ❌ 压力仅用于耐压判定 → 罐体物理自算；**低温流体走 Core 普通管道会冻结堵管** |
@@ -65,7 +65,7 @@ MI: Storage 是 MI Core 的**独立衍生模组**（独立仓库 / jar，硬前�
 > 堆垛机磨损按存取次数累计（容量 200000，`WearView.Provider` 暴露 `stacker`，模拟不计、读档保留）；
 > 已补齐磨损强制停机与扳手维护：`Asrs.wornOut()` 阻断 `insert`/`extract`/`relocate`/`tickTasks`（多格拆分入库在 `WEAR_CAPACITY_STEPS` 精确截断并返还余量，FIFO 队列与暂存保持守恒，`cancelQueue`/`takeOutput` 仍可取出），新增 `Asrs.repair()` + `AsrsBlock` 手持 `mi:wrench` 右键维修并同步 `DisplayRepairable`；`StorageHost.extractableCount` 对齐 `LocTakeCommand` `SIMULATE=1` 与真实取出（磨损/堵塞返回 0 或仅计暂存）。
 > 料箱穿梭库默认升级为 2 巷道 × 20 列 × 15 层 = 600 只料箱（规格 500–5000 料箱），每箱 16 件。
-> 低温储罐主动保冷（MI 原生 `EnergyPort` 接入）已完成：`CryoTank` 与 `CryoTankBlockEntity` 直接实现公开 `io.github.muxue1230.mi.api.energy.EnergyPort`（`EnergyMedium.ELECTRIC`、`VoltageTier.LV` 400 V、`CurrentType.ANY`），缓冲 `25000 J`、默认保冷功率 `2000 W`（`100 J/tick`），**不暴露 NeoForge FE**（FE 转换由主模组 `mi:grid_tie_converter` 负责）；罐内有液且能量足够时耗焦耳抑制蒸发（`ACTIVE_COOLING=1`），空罐不耗能，能量不足或 `coolingPowerWatts=0` 恢复蒸发；`ControlPoint`/`DataPointProvider` 暴露 `ENERGY`/`ENERGY_CAPACITY`/`COOLING_POWER`/`ACTIVE_COOLING`，`DisplayCooling` 同步驱动 `TankGaugeRenderer` 保冷状态灯，参数进 `tools/balance.json` / `BalancePreset` / `MiStorageConfig`（`cryo_tank.coolingPowerWatts`）。注：Core `0.8.2` 的 `EnergyEndpoints.find` 尚未适配公开 `api.energy.EnergyPort`，待 Core 侧适配后即可直连 `mi:lv_cable`。
+> 低温储罐主动保冷（MI 原生 `EnergyPort` 接入）已完成：`CryoTank` 与 `CryoTankBlockEntity` 直接实现公开 `io.github.muxue1230.mi.api.energy.EnergyPort`（`EnergyMedium.ELECTRIC`、`VoltageTier.LV` 400 V、`CurrentType.ANY`），缓冲 `25000 J`、默认保冷功率 `2000 W`（`100 J/tick`），**不暴露 NeoForge FE**（FE 转换由主模组 `mi:grid_tie_converter` 负责）；罐内有液且能量足够时耗焦耳抑制蒸发（`ACTIVE_COOLING=1`），空罐不耗能，能量不足或 `coolingPowerWatts=0` 恢复蒸发；`ControlPoint`/`DataPointProvider` 暴露 `ENERGY`/`ENERGY_CAPACITY`/`COOLING_POWER`/`ACTIVE_COOLING`，`DisplayCooling` 同步驱动 `TankGaugeRenderer` 保冷状态灯，参数进 `tools/balance.json` / `BalancePreset` / `MiStorageConfig`（`cryo_tank.coolingPowerWatts`）。Core `0.8.3` 已直接识别 `EnergyPort`，`CryoTankGameTests` 已通过 `mi:creative_generator → mi:lv_cable → mi_storage:cryo_tank` 真电网联测。
 > 立体仓库 FIFO 任务队列 ≤16（`queueStore/queueExtract/tickTasks`，每 tick 处理一个任务，出库产物进 64 件暂存；
   满库入库等待不丢货；存读档/拆除守恒）已完成。
 > 球罐超压损毁（来料压力 > 1.6 bar：本次拒收 + 罐内全部泄放计入 VENTED + RUPTURED 损毁态拒收一切来料，
@@ -325,7 +325,7 @@ mi-storage/            独立仓库
 | 4 | GUI 全自建 | S1 工作量已计入；已收口 `AbstractStorageScreen`/`AbstractStorageMenu` 基类复用 |
 | 5 | 2 万库位上限（设计稿待确认 #6） | `AsrsGateTest` 与 `docs/perf-baseline.md` 已实测 20480 库位达标 |
 | 6 | 满托物品数据载体 | 按 UUID 组件 + 中央登记簿实现；边界封装于 `PalletRegistry` |
-| 7 | API pre-1.0 演进与 `newController` 差异 | 当前锁 `mi-api 0.9.0` / Core `0.8.2`；`StructureApi.newController` 尚缺 `ControlPoint`/`DataPointProvider`/自定义 GUI 钩子，C1 通过 `MultiblockRackLookup`（`structureAt`/`logicAt`）+ `RackLogic.onResumed`/`writeDataPoints` 先行集成，保留 `RackControllerBlockEntity` 直到 `mi-api` 补齐钩子 |
+| 7 | API pre-1.0 演进与 `newController` 差异 | 当前锁 `mi-api 0.10.0` / Core `0.8.3`；`StructureApi.newController` 尚缺 `ControlPoint`/`DataPointProvider`/自定义 GUI 钩子，C1 通过 `MultiblockRackLookup`（`structureAt`/`logicAt`）+ `RackLogic.onResumed`/`writeDataPoints` 先行集成，保留 `RackControllerBlockEntity` 直到 `mi-api` 补齐钩子 |
 
 ## 8. 派发与验收规约（dsh）
 - **粒度**：一个工作包 WP = 一个 PR；WP 内「测试先行 → 实现 → 验收」三步回报。

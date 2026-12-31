@@ -26,7 +26,7 @@ permissions:
 
 env:
   GRADLE_OPTS: -Dorg.gradle.daemon=false
-  DEFAULT_CORE_JAR_URL: https://github.com/MuXue1230-owo/IndustrialContinuum/releases/download/v0.8.2/industrial-continuum-neoforge-0.8.2.jar
+  DEFAULT_CORE_JAR_URL: https://github.com/MuXue1230-owo/IndustrialContinuum/releases/download/v0.8.3/industrial-continuum-neoforge-0.8.3.jar
 
 jobs:
   static-checks:

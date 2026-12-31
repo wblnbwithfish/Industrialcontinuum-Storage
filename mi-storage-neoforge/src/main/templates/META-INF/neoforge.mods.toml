@@ -28,6 +28,6 @@ MI: Storage —— Modern Industry 的仓储子系统。
 [[dependencies.${mod_id}]]
     modId="mi"
     type="required"
-    versionRange="[0.8.2,)"
+    versionRange="[0.8.3,)"
     ordering="AFTER"
     side="BOTH"

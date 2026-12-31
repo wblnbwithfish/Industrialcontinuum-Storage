@@ -1,13 +1,15 @@
 # HANDOFF（每次会话结束更新）
 
-- main HEAD: 981f6eb（待本地新提交）：包前缀 `io.github.muxue1230.mi.storage`（命名空间 `mi_storage`），`mi-api` **0.9.0**、运行期 Core `industrial-continuum-neoforge-0.8.2.jar`（`mods.toml` 要求 `[0.8.2,)`）；已完成 S1–S3 全套仓储设施、低温储罐主动保冷（MI 原生 `EnergyPort` 焦耳/瓦特，移除 FE 适配）、立体仓库堆垛机磨损停机与扳手维护、生存合成与 11 主题研究树、世界内货物/液位/堆垛机渲染与客户端实时同步、`mi-api 0.9.0` 多方块货架与储罐状态读数、以及四阶段全项目 CI 加固
-- 绿基线: **240 单测（40 个测试类，0 失败/错误/跳过）+ 175 GameTest + `python tools/balance_check.py` + 四阶段 `python tools/ci_check.py`**（Core `0.8.2` / `mi-api 0.9.0`）
-  最新一轮（低温储罐重构为 MI 原生 `EnergyPort`（J/W），彻底移除 NeoForge FE 适配）：
+- main HEAD: 22b2e45（待本地新提交）：包前缀 `io.github.muxue1230.mi.storage`（命名空间 `mi_storage`），`mi-api` **0.10.0**、运行期 Core `industrial-continuum-neoforge-0.8.3.jar`（`mods.toml` 要求 `[0.8.3,)`）；已完成 S1–S3 全套仓储设施、低温储罐主动保冷（MI 原生 `EnergyPort` 直连 `mi:lv_cable` 焦耳/瓦特，移除 FE 适配）、立体仓库堆垛机磨损停机与扳手维护、生存合成与 11 主题研究树、世界内货物/液位/堆垛机渲染与客户端实时同步、`mi-api 0.9.0/0.10.0` 多方块货架与储罐状态读数、以及四阶段全项目 CI 加固
+- 绿基线: **240 单测（40 个测试类，0 失败/错误/跳过）+ 176 GameTest + `python tools/balance_check.py` + 四阶段 `python tools/ci_check.py`**（Core `0.8.3` / `mi-api 0.10.0`）
+  最新一轮（升级 Core `0.8.3` + `mi-api 0.10.0`，闭环 Issue #2 并通过真低压电缆供电联测）：
+  - `gradle.properties` 升至 `mi_api_version=0.10.0`，`neoforge.mods.toml` 要求 `mi [0.8.3,)`，`.github/workflows/ci.yml` 默认拉取 `v0.8.3/industrial-continuum-neoforge-0.8.3.jar`；本地 `libs/` 与 `gradle/local-repo/` 已同步 `Core 0.8.3` 与 `mi-api 0.10.0` 并通过 SHA-256 校验；
+  - `CryoTankGameTests` 新增 `cryo_tank_powered_by_core_lv_cable_suppresses_boil_off`：验证 `MiApi.ports().energy(...)` 识别低温储罐能源口、`mi:creative_generator → mi:lv_cable → mi_storage:cryo_tank` 真电网供电抑制蒸发（`boiledOff=0`），断开电缆并耗尽缓冲后恢复蒸发且 `amount + boiledOff == 10000L` 守恒；
+  上一轮（`22b2e45`：低温储罐重构为 MI 原生 `EnergyPort`（J/W），彻底移除 NeoForge FE 适配）：
   - `CryoTank` 实现公开 `io.github.muxue1230.mi.api.energy.EnergyPort`（`EnergyMedium.ELECTRIC`、`VoltageTier.LV` 400 V、`CurrentType.ANY`，仅接收不输出），常量升级为 `DEFAULT_ENERGY_CAPACITY_JOULES = 25000L`、`DEFAULT_COOLING_POWER_WATTS = 2000L`（`Units.energyFor(2000L, 1L) = 100 J/tick`，小功率 `1..19 W` 保底 `1 J/tick`），存档键 `"energy"` 改写 `long`（`getLong` 兼容旧 `IntTag`）；
   - 删除 `CryoTankEnergyStorage` 并移除 `Capabilities.EnergyStorage.BLOCK` 注册（FE 转换归主模组 `mi:grid_tie_converter`）；`CryoTankBlockEntity` 直接实现 `EnergyPort`、`ControlPoint`/`DataPointProvider` 暴露 `ENERGY`/`ENERGY_CAPACITY`/`COOLING_POWER`/`ACTIVE_COOLING`（`energy`/`energy_capacity`/`cooling_power`/`active_cooling`）；
   - `tools/balance.json`、`BalancePreset`（`long cryoTankCoolingPowerWatts`）、`MiStorageConfig`（`cryo_tank.coolingPowerWatts` `LongValue`）、`tools/balance_check.py`（放宽 `L` 后缀与下划线正则）与 `tools/gen_manual.py`（重生成 `docs/MANUAL.md`）全链路对齐；
   - `CryoTankTest`、`BalancePresetTest`、`CryoTankGameTests`（断言 `Capabilities.EnergyStorage.BLOCK == null` 并校验 `EnergyPort` 全契约）与 `ClientSyncGameTests` 同步更新；
-  - 待 Core 侧跟进：Core `0.8.2` 的 `EnergyEndpoints.find` 尚未适配公开 `api.energy.EnergyPort`，待其适配后即可直连 `mi:lv_cable` 供电；
   上一轮（`981f6eb`：低温储罐主动保冷 + AS/RS 堆垛机磨损强制停机与 `mi:wrench` 维护 + `loc_take` 模拟一致性）：
   - 低温储罐主动保冷（初版 FE 接入，已于本轮按方案 B 重构为 MI 原生 `EnergyPort`）：
     * `CryoTank` 新增 `DEFAULT_ENERGY_CAPACITY = 10000`、`DEFAULT_COOLING_FE_PER_TICK = 40`、4 参构造、能量缓冲区（`receiveEnergy`/`setEnergyStored`）与主动保冷状态 `activeCooling()`：罐内有液且电量足够时每 tick 消耗 `coolingFePerTick` 抑制全部蒸发（`BOILED_OFF` 不增），空罐消耗 `0 FE` 休眠，电量不足或 `coolingFePerTick=0` 时停止保冷并恢复蒸发；`resetContents()` 清除 `activeCooling` 同时保留 `energyStored`，`save`/`loadInternal` 持久化 `"energy"` 与 `"active_cooling"`；

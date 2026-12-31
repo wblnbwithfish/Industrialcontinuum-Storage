@@ -1,5 +1,6 @@
 package io.github.muxue1230.mi.storage.gametest;
 
+import io.github.muxue1230.mi.api.MiApi;
 import io.github.muxue1230.mi.api.energy.CurrentType;
 import io.github.muxue1230.mi.api.energy.EnergyMedium;
 import io.github.muxue1230.mi.api.energy.EnergyPort;
@@ -10,10 +11,13 @@ import io.github.muxue1230.mi.storage.neoforge.MiStorageBlocks;
 import io.github.muxue1230.mi.storage.neoforge.cryo.CryoTankBlockEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.material.Fluids;
 import net.neoforged.neoforge.capabilities.Capabilities;
@@ -195,5 +199,62 @@ public final class CryoTankGameTests {
                         });
             });
         });
+    }
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 200)
+    public void cryo_tank_powered_by_core_lv_cable_suppresses_boil_off(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        Block generator = BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath("mi", "creative_generator"));
+        Block lvCable = BuiltInRegistries.BLOCK.get(ResourceLocation.fromNamespaceAndPath("mi", "lv_cable"));
+        helper.assertTrue(generator != Blocks.AIR, "Core 方块 mi:creative_generator 应存在");
+        helper.assertTrue(lvCable != Blocks.AIR, "Core 方块 mi:lv_cable 应存在");
+
+        BlockPos genRel = new BlockPos(1, 1, 2);
+        BlockPos cableRel = new BlockPos(2, 1, 2);
+        BlockPos cryoRel = new BlockPos(3, 1, 2);
+        helper.setBlock(genRel, generator.defaultBlockState());
+        helper.setBlock(cableRel, lvCable.defaultBlockState());
+        helper.setBlock(cryoRel, MiStorageBlocks.CRYO_TANK.get());
+
+        BlockPos cryoAbs = helper.absolutePos(cryoRel);
+        helper.assertTrue(level.getBlockEntity(cryoAbs) instanceof CryoTankBlockEntity, "低温储罐方块实体应存在");
+        CryoTankBlockEntity be = (CryoTankBlockEntity) level.getBlockEntity(cryoAbs);
+
+        // 验证 mi-api 0.10.0 PortApi 可查询到低温储罐的公开 EnergyPort
+        helper.assertTrue(MiApi.ports().energy(level, cryoAbs, EnergyMedium.ELECTRIC, Direction.WEST) != null,
+                "MiApi.ports().energy 应识别低温储罐 EnergyPort");
+
+        IFluidHandler fluidHandler = level.getCapability(Capabilities.FluidHandler.BLOCK, cryoAbs, Direction.NORTH);
+        helper.assertTrue(fluidHandler != null, "应暴露 FluidHandler 能力");
+        helper.assertValueEqual(10_000,
+                fluidHandler.fill(new FluidStack(Fluids.WATER, 10_000), IFluidHandler.FluidAction.EXECUTE),
+                "注水 10000 mB");
+
+        // 等待 Core 电网通过 mi:lv_cable 为低温储罐充能并激活主动保冷
+        GametestWait.waitUntil(helper,
+                () -> be.tank().energyStoredJoules() >= CryoTank.DEFAULT_ENERGY_CAPACITY_JOULES - be.tank().coolingEnergyPerTick()
+                        && be.tank().activeCooling(),
+                60, () -> {
+                    helper.runAfterDelay(20, () -> {
+                        helper.assertTrue(be.tank().activeCooling(), "低压电缆持续供电期间应保持主动保冷");
+                        helper.assertValueEqual(10_000L, be.tank().amount(), "低压电缆供电期间应零蒸发");
+                        helper.assertValueEqual(0L, be.tank().boiledOff(), "低压电缆供电期间 boiledOff=0");
+                        helper.assertTrue(be.tank().energyStoredJoules() > 0L, "低压电缆供电期间应持续补能");
+
+                        // 断开电缆与发电机并把缓冲置为单 tick 耗能，验证耗尽后恢复蒸发且守恒
+                        helper.setBlock(cableRel, Blocks.AIR.defaultBlockState());
+                        helper.setBlock(genRel, Blocks.AIR.defaultBlockState());
+                        be.tank().setEnergyStoredJoules(be.tank().coolingEnergyPerTick());
+                        GametestWait.waitUntil(helper,
+                                () -> !be.tank().activeCooling() && be.tank().boiledOff() > 0L,
+                                60, () -> {
+                                    helper.assertValueEqual(10_000L, be.tank().amount() + be.tank().boiledOff(),
+                                            "断线耗尽后存量 + 蒸发量守恒");
+                                    be.tank().drain(be.tank().amount(), false);
+                                    helper.setBlock(cryoRel, Blocks.AIR.defaultBlockState());
+                                    helper.succeed();
+                                });
+                    });
+                });
     }
 }
