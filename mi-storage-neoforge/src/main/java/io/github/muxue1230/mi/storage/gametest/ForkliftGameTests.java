@@ -386,24 +386,273 @@ public final class ForkliftGameTests {
         helper.succeed();
     }
 
-    // ---------------- 10. 骑乘驾驶：沿乘客朝向前进 ----------------
+    // ---------------- 10. 汽车式骑乘驾驶（W/S/A/D、滑行刹停、倒车反向转向、不跟鼠标视角） ----------------
 
-    @GameTest(template = TEMPLATE, timeoutTicks = 100)
-    public void forklift_rides_along_rider_facing(GameTestHelper helper) {
+    @GameTest(template = TEMPLATE, timeoutTicks = 160)
+    public void forklift_car_style_driving_and_steering(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         ForkliftEntity forklift = spawnForklift(helper);
+        // 在叉车正下方铺平实心地面避免重力下落干扰水平位移判定
+        for (int x = 0; x <= 5; x++) {
+            for (int z = 0; z <= 5; z++) {
+                helper.setBlock(new BlockPos(x, 1, z), net.minecraft.world.level.block.Blocks.STONE.defaultBlockState());
+            }
+        }
+        BlockPos startAbs = helper.absolutePos(new BlockPos(2, 2, 2));
+        forklift.moveTo(startAbs.getX() + 0.5D, startAbs.getY(), startAbs.getZ() + 0.5D, 0.0F, 0.0F);
         Player player = helper.makeMockPlayer(net.minecraft.world.level.GameType.CREATIVE);
-        player.setYRot(0.0F); // 朝南 (+Z)
+        player.setYRot(90.0F); // 鼠标刻意朝西，验证汽车式驾驶不跟视角乱跑
         player.setShiftKeyDown(false);
         helper.assertTrue(player.startRiding(forklift, true), "玩家应骑上叉车");
+
+        // 无输入保持静止
         double x0 = forklift.getX();
         double z0 = forklift.getZ();
         forklift.tick();
-        double dz = forklift.getZ() - z0;
-        helper.assertTrue(dz > 0.0D, "朝南骑乘应沿 +Z 前进（实际 dz=" + dz + "）");
-        helper.assertTrue(Math.abs(dz - ForkliftEntity.RIDE_SPEED) < 1e-6,
-                "每 tick 前进 RIDE_SPEED（实际 dz=" + dz + "）");
-        helper.assertTrue(Math.abs(forklift.getX() - x0) < 1e-6, "朝南时 X 不变");
+        forklift.tick();
+        helper.assertTrue(Math.abs(forklift.getZ() - z0) < 1e-6 && Math.abs(forklift.getX() - x0) < 1e-6,
+                "无按键输入时叉车应保持静止");
+
+        // 按 W 前进（应沿车头 +Z 前进，不受玩家 90° 视角影响）
+        forklift.setDrivingInput(1.0F, 0.0F);
+        for (int i = 0; i < 6; i++) {
+            forklift.tick();
+        }
+        helper.assertTrue(forklift.getZ() - z0 > 0.2D, "按 W 应沿车头 +Z 前进");
+        helper.assertTrue(Math.abs(forklift.getX() - x0) < 1e-3, "无转向时 X 应基本不变（不跟鼠标视角）");
+        helper.assertTrue(forklift.forwardSpeed() > 0.0D, "前进速度应为正");
+
+        // 松手滑行刹停
+        forklift.setDrivingInput(0.0F, 0.0F);
+        for (int i = 0; i < 15; i++) {
+            forklift.tick();
+        }
+        helper.assertTrue(Math.abs(forklift.forwardSpeed()) < 1e-6, "松开油门后应自动滑行刹停");
+
+        // 按 A 前进左转（yRot 减小），乘客视角同步跟转
+        float carYawBefore = forklift.getYRot();
+        float riderYawBefore = player.getYRot();
+        forklift.setDrivingInput(1.0F, 1.0F);
+        forklift.tick();
+        helper.assertTrue(forklift.getYRot() < carYawBefore - 1.0F, "前进按 A 应左转（yRot 减小）");
+        helper.assertTrue(player.getYRot() < riderYawBefore - 1.0F, "乘客朝向应随车身转向同步偏转");
+
+        // 按 S 先刹车归零再倒车（倒车速度为负）
+        double speedBeforeS = forklift.forwardSpeed();
+        double zBeforeS = forklift.getZ();
+        forklift.setDrivingInput(-1.0F, 0.0F);
+        double minReverseSpeed = 0.0D;
+        int hCollTick = -1;
+        for (int i = 0; i < 15; i++) {
+            forklift.tick();
+            minReverseSpeed = Math.min(minReverseSpeed, forklift.forwardSpeed());
+            if (forklift.horizontalCollision && hCollTick < 0) {
+                hCollTick = i;
+            }
+        }
+        BlockPos behindPos = BlockPos.containing(forklift.getX(), forklift.getY() + 0.2, forklift.getZ() - 0.6);
+        BlockPos behindPos2 = BlockPos.containing(forklift.getX(), forklift.getY() + 0.2, forklift.getZ() - 0.51);
+        helper.assertTrue(minReverseSpeed < -0.05D && forklift.getZ() < zBeforeS - 0.2D,
+                "长按 S 应从前进刹停并进入倒车: before=" + speedBeforeS
+                        + " after=" + forklift.forwardSpeed()
+                        + " min=" + minReverseSpeed
+                        + " zBefore=" + zBeforeS
+                        + " zAfter=" + forklift.getZ()
+                        + " hCollTick=" + hCollTick
+                        + " behind=" + level.getBlockState(behindPos)
+                        + " behind2=" + level.getBlockState(behindPos2)
+                        + " bb=" + forklift.getBoundingBox()
+                        + " yaw=" + forklift.getYRot());
+
+        // 若未撞到边界，继续校验倒车按 A 反向转向（yRot 增大）
+        float revYawBefore = forklift.getYRot();
+        forklift.setDrivingInput(-1.0F, 1.0F);
+        forklift.tick();
+        if (!forklift.horizontalCollision) {
+            helper.assertTrue(forklift.getYRot() > revYawBefore + 1.0F, "倒车按 A 应反向转向（yRot 增大）");
+        } else {
+            // 若恰巧撞墙归零，验证从新空地倒车按 A 同样反向转向
+            forklift.moveTo(startAbs.getX() + 0.5D, startAbs.getY(), startAbs.getZ() + 2.5D, 0.0F, 0.0F);
+            forklift.setDrivingInput(-1.0F, 0.0F);
+            for (int i = 0; i < 6; i++) {
+                forklift.tick();
+            }
+            float y0 = forklift.getYRot();
+            forklift.setDrivingInput(-1.0F, 1.0F);
+            forklift.tick();
+            helper.assertTrue(forklift.getYRot() > y0 + 1.0F,
+                    "倒车按 A 应反向转向（yRot 增大），y0=" + y0 + " y1=" + forklift.getYRot()
+                            + " speed=" + forklift.forwardSpeed() + " hColl=" + forklift.horizontalCollision);
+        }
+
+        player.stopRiding();
+        forklift.discard();
+        helper.succeed();
+    }
+
+    // ---------------- 10b. 真实物理：重力落地、墙体挡停、半砖爬升 ----------------
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 160)
+    public void forklift_physics_gravity_wall_collision_and_slab_step_up(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        for (int x = 0; x <= 5; x++) {
+            for (int z = 0; z <= 5; z++) {
+                helper.setBlock(new BlockPos(x, 1, z), net.minecraft.world.level.block.Blocks.STONE.defaultBlockState());
+            }
+        }
+        ForkliftEntity forklift = spawnForklift(helper);
+        // 1. 重力：无人状态下从 y=3.5 悬空下落到 y=2.0 石地上
+        BlockPos dropAbs = helper.absolutePos(new BlockPos(2, 2, 2));
+        forklift.moveTo(dropAbs.getX() + 0.5D, dropAbs.getY() + 1.5D, dropAbs.getZ() + 0.5D, 0.0F, 0.0F);
+        double yBefore = forklift.getY();
+        for (int i = 0; i < 20; i++) {
+            forklift.tick();
+        }
+        helper.assertTrue(forklift.getY() < yBefore - 1.0D, "悬空叉车应在重力作用下下落");
+        helper.assertTrue(Math.abs(forklift.getY() - dropAbs.getY()) < 0.05D, "叉车应稳稳落在地面上");
+
+        // 驾驶测试需要乘客在座（无人状态自动归零油门）
+        Player driver = helper.makeMockPlayer(net.minecraft.world.level.GameType.CREATIVE);
+        helper.assertTrue(driver.startRiding(forklift, true), "测试驾驶员应上车");
+
+        // 2. 墙体阻挡：前方 1 格实心墙应挡停不穿墙
+        helper.setBlock(new BlockPos(2, 2, 4), net.minecraft.world.level.block.Blocks.STONE.defaultBlockState());
+        forklift.setDrivingInput(1.0F, 0.0F);
+        double wallZ = helper.absolutePos(new BlockPos(2, 2, 4)).getZ();
+        for (int i = 0; i < 25; i++) {
+            forklift.tick();
+        }
+        helper.assertTrue(forklift.getZ() > dropAbs.getZ() + 0.8D,
+                "叉车应确实向前行驶并撞上墙体，z=" + forklift.getZ() + " start=" + dropAbs.getZ());
+        helper.assertTrue(forklift.getZ() < wallZ, "叉车不应穿过前方实心墙");
+        helper.assertTrue(Math.abs(forklift.forwardSpeed()) < 1e-6, "撞墙后速度应归零");
+
+        // 3. 半砖爬升：在前方铺半砖（z=4..5），叉车应平滑爬上 +0.5 格
+        helper.setBlock(new BlockPos(2, 2, 4), net.minecraft.world.level.block.Blocks.STONE_SLAB.defaultBlockState());
+        helper.setBlock(new BlockPos(2, 2, 5), net.minecraft.world.level.block.Blocks.STONE_SLAB.defaultBlockState());
+        forklift.moveTo(dropAbs.getX() + 0.5D, dropAbs.getY(), dropAbs.getZ() + 0.5D, 0.0F, 0.0F);
+        forklift.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+        forklift.setDrivingInput(1.0F, 0.0F);
+        double maxY = forklift.getY();
+        for (int i = 0; i < 30; i++) {
+            forklift.tick();
+            maxY = Math.max(maxY, forklift.getY());
+        }
+        helper.assertTrue(maxY > dropAbs.getY() + 0.4D,
+                "叉车应能爬上 0.5 格半砖，maxY=" + maxY + " endY=" + forklift.getY()
+                        + " endZ=" + forklift.getZ() + " hColl=" + forklift.horizontalCollision
+                        + " onGround=" + forklift.onGround() + " vs ground=" + dropAbs.getY());
+        driver.stopRiding();
+        forklift.discard();
+        helper.succeed();
+    }
+
+    // ---------------- 10c. 左键敲拆回收：骑乘防误拆、生存返物品+掉托守恒、创造仅掉托 ----------------
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 120)
+    public void forklift_hurt_recovers_item_and_preserves_cargo(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        PalletRegistry registry = PalletRegistry.get(level);
+
+        // 1. 生存模式敲拆带货叉车
+        ForkliftEntity survivalCar = spawnForklift(helper);
+        UUID pid1 = registry.create(Items.IRON_INGOT, 128, null);
+        helper.assertTrue(survivalCar.insert(PalletItem.withPallet(MiStorageBlocks.PALLET_ITEM.get(), pid1), false).isEmpty(),
+                "叉车应装载整托");
+        Player survivalPlayer = helper.makeMockPlayer(net.minecraft.world.level.GameType.SURVIVAL);
+
+        // 骑乘自己时禁止误拆
+        helper.assertTrue(survivalPlayer.startRiding(survivalCar, true), "玩家应上车");
+        helper.assertFalse(survivalCar.hurt(level.damageSources().playerAttack(survivalPlayer), 1.0F),
+                "骑乘时不应误拆自己脚下的叉车");
+        helper.assertTrue(survivalCar.isAlive(), "防误拆后叉车应存活");
+        survivalPlayer.stopRiding();
+
+        AABB box = new AABB(helper.absolutePos(new BlockPos(2, 2, 2))).inflate(4.0D);
+        level.getEntitiesOfClass(ItemEntity.class, box).forEach(net.minecraft.world.entity.Entity::discard);
+
+        helper.assertTrue(survivalCar.hurt(level.damageSources().playerAttack(survivalPlayer), 1.0F),
+                "生存玩家左键应能敲拆叉车");
+        helper.assertTrue(survivalCar.isRemoved(), "敲拆后叉车应被移除");
+        var drops1 = level.getEntitiesOfClass(ItemEntity.class, box);
+        boolean gotForkliftItem = drops1.stream().anyMatch(e -> e.getItem().is(MiStorageBlocks.FORKLIFT_SPAWN_ITEM.get()));
+        boolean gotPallet1 = drops1.stream().anyMatch(e -> pid1.equals(PalletItem.palletId(e.getItem())));
+        helper.assertTrue(gotForkliftItem, "生存敲拆应掉落叉车生成物品");
+        helper.assertTrue(gotPallet1, "生存敲拆应守恒掉落带原 pallet_id 的整托");
+        drops1.forEach(net.minecraft.world.entity.Entity::discard);
+
+        // 2. 创造模式敲拆：不掉生成物品，仍守恒掉出整托
+        ForkliftEntity creativeCar = spawnForklift(helper);
+        UUID pid2 = registry.create(Items.GOLD_INGOT, 64, null);
+        helper.assertTrue(creativeCar.insert(PalletItem.withPallet(MiStorageBlocks.PALLET_ITEM.get(), pid2), false).isEmpty(),
+                "创造测试叉车应装载整托");
+        Player creativePlayer = helper.makeMockPlayer(net.minecraft.world.level.GameType.CREATIVE);
+        helper.assertTrue(creativeCar.hurt(level.damageSources().playerAttack(creativePlayer), 1.0F),
+                "创造玩家左键应能敲拆叉车");
+        var drops2 = level.getEntitiesOfClass(ItemEntity.class, box);
+        boolean gotForkliftCreative = drops2.stream().anyMatch(e -> e.getItem().is(MiStorageBlocks.FORKLIFT_SPAWN_ITEM.get()));
+        boolean gotPallet2 = drops2.stream().anyMatch(e -> pid2.equals(PalletItem.palletId(e.getItem())));
+        helper.assertFalse(gotForkliftCreative, "创造敲拆不应额外掉落叉车生成物品");
+        helper.assertTrue(gotPallet2, "创造敲拆仍应守恒掉落带原 pallet_id 的整托");
+        drops2.forEach(net.minecraft.world.entity.Entity::discard);
+        registry.remove(pid1);
+        registry.remove(pid2);
+        helper.succeed();
+    }
+
+    // ---------------- 10d. 骑乘态货叉操作（前方 1-2 格取放 + 门架高度切换与存读档） ----------------
+
+    @GameTest(template = TEMPLATE, timeoutTicks = 120)
+    public void forklift_mounted_fork_action_and_mast_height(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        for (int x = 0; x <= 5; x++) {
+            for (int z = 0; z <= 5; z++) {
+                helper.setBlock(new BlockPos(x, 1, z), net.minecraft.world.level.block.Blocks.STONE.defaultBlockState());
+            }
+        }
+        ForkliftEntity forklift = spawnForklift(helper);
+        BlockPos startAbs = helper.absolutePos(new BlockPos(2, 2, 1));
+        forklift.moveTo(startAbs.getX() + 0.5D, startAbs.getY(), startAbs.getZ() + 0.5D, 0.0F, 0.0F); // 朝南 +Z
+        Player player = helper.makeMockPlayer(net.minecraft.world.level.GameType.CREATIVE);
+        helper.assertTrue(player.startRiding(forklift, true), "玩家应骑上叉车");
+
+        // 在车头前方第 2 格放底层辊筒（带 1 托），在前方第 1 格 +1 层放高位辊筒
+        RollerBlockEntity lowRoller = placeRoller(helper, new BlockPos(2, 2, 3));
+        RollerBlockEntity highRoller = placeRoller(helper, new BlockPos(2, 3, 2));
+        UUID pid = PalletRegistry.get(level).create(Items.COPPER_INGOT, 192, null);
+        helper.assertTrue(lowRoller.insert(PalletItem.withPallet(MiStorageBlocks.PALLET_ITEM.get(), pid), false).isEmpty(),
+                "前方第 2 格辊筒应有 1 托");
+
+        // 1. 门架高度循环 0 → 1 → 2 → 0 并验证存读档保留
+        helper.assertValueEqual(0, forklift.mastLevel(), "初始门架高度 0");
+        helper.assertTrue(forklift.cycleMastLevel(player), "切至 1");
+        helper.assertValueEqual(1, forklift.mastLevel(), "门架高度应为 1");
+        net.minecraft.nbt.CompoundTag mastTag = new net.minecraft.nbt.CompoundTag();
+        forklift.save(mastTag);
+        ForkliftEntity loaded = new ForkliftEntity(MiStorageEntities.FORKLIFT.get(), level);
+        loaded.load(mastTag);
+        helper.assertValueEqual(1, loaded.mastLevel(), "读档应保留门架高度 1");
+        loaded.discard();
+        helper.assertTrue(forklift.cycleMastLevel(player), "切至 2");
+        helper.assertValueEqual(2, forklift.mastLevel(), "门架高度应为 2");
+        helper.assertTrue(forklift.cycleMastLevel(player), "回绕至 0");
+        helper.assertValueEqual(0, forklift.mastLevel(), "门架高度应回绕至 0");
+
+        // 2. 骑乘态按 R 从前方第 2 格取托
+        helper.assertTrue(forklift.performForkAction(level, player), "应能从前方第 2 格取到整托");
+        helper.assertTrue(lowRoller.isEmpty(), "底层辊筒应已取空");
+        helper.assertValueEqual(pid, PalletItem.palletId(forklift.unit()), "叉车应载着该整托");
+
+        // 3. 切到门架 +1 格再按 R，应优先放进高位辊筒而非底层辊筒或地面
+        forklift.cycleMastLevel(player);
+        helper.assertValueEqual(1, forklift.mastLevel(), "门架高度应为 +1");
+        helper.assertTrue(forklift.performForkAction(level, player), "抬升门架后应放进高位辊筒");
+        helper.assertTrue(forklift.isEmpty(), "放下后叉车为空");
+        helper.assertFalse(highRoller.isEmpty(), "高位 +1 格辊筒应收到整托");
+        helper.assertTrue(lowRoller.isEmpty(), "底层辊筒仍应为空");
+
+        highRoller.extract(s -> true, 1, false);
+        PalletRegistry.get(level).remove(pid);
         player.stopRiding();
         forklift.discard();
         helper.succeed();

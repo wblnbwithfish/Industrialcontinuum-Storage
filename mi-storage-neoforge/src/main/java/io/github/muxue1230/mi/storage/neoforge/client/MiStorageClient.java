@@ -14,6 +14,7 @@ public final class MiStorageClient {
     public static void register(IEventBus modBus) {
         modBus.addListener(RegisterMenuScreensEvent.class, MiStorageClient::onScreens);
         modBus.addListener(EntityRenderersEvent.RegisterRenderers.class, MiStorageClient::onRenderers);
+        ForkliftClientInput.register(modBus);
     }
 
     private static void onRenderers(EntityRenderersEvent.RegisterRenderers event) {

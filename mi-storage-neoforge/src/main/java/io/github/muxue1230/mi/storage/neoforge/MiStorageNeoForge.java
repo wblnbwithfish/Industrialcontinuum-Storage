@@ -86,6 +86,10 @@ public final class MiStorageNeoForge {
                 io.github.muxue1230.mi.storage.neoforge.net.SetColdRoomTargetPayload.TYPE,
                 io.github.muxue1230.mi.storage.neoforge.net.SetColdRoomTargetPayload.STREAM_CODEC,
                 io.github.muxue1230.mi.storage.neoforge.net.SetColdRoomTargetPayload::handleServer);
+        registrar.playToServer(
+                io.github.muxue1230.mi.storage.neoforge.net.ForkliftActionPayload.TYPE,
+                io.github.muxue1230.mi.storage.neoforge.net.ForkliftActionPayload.STREAM_CODEC,
+                io.github.muxue1230.mi.storage.neoforge.net.ForkliftActionPayload::handleServer);
     }
 
     private void onCapabilities(RegisterCapabilitiesEvent event) {

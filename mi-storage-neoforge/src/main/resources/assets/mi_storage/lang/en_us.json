@@ -85,5 +85,14 @@
   "research.mi_storage.controlled_zones": "Controlled Cold & Hazard Zones",
   "research.mi_storage.controlled_zones.desc": "Build enclosed temperature-controlled cold rooms and hazard containment stores.",
   "research.mi_storage.mobile_logistics": "Forklifts & Guided AGV Logistics",
-  "research.mi_storage.mobile_logistics.desc": "Deploy rideable pallet forklifts, floor guide markers, and autonomous guided vehicles."
+  "research.mi_storage.mobile_logistics.desc": "Deploy rideable pallet forklifts, floor guide markers, and autonomous guided vehicles.",
+  "key.categories.mi_storage": "MI: Storage",
+  "key.mi_storage.forklift_fork": "Forklift Pick / Place",
+  "key.mi_storage.forklift_mast": "Forklift Mast Height",
+  "message.mi_storage.forklift.controls": "Forklift: W/S Drive & Reverse | A/D Steer | R Pick/Place | V Mast",
+  "message.mi_storage.forklift.picked": "Pallet loaded onto forks",
+  "message.mi_storage.forklift.placed": "Pallet placed from forks",
+  "message.mi_storage.forklift.no_target": "No pallet found in front of forks",
+  "message.mi_storage.forklift.cannot_place": "Cannot place pallet here",
+  "message.mi_storage.forklift.mast": "Mast height: +%s"
 }

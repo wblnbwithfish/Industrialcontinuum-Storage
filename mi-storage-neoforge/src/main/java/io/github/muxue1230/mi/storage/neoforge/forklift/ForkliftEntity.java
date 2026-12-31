@@ -3,24 +3,30 @@ package io.github.muxue1230.mi.storage.neoforge.forklift;
 import io.github.muxue1230.mi.api.port.ItemEndpoint;
 import io.github.muxue1230.mi.storage.data.PalletRecord;
 import io.github.muxue1230.mi.storage.data.PalletRegistry;
+import io.github.muxue1230.mi.storage.neoforge.MiStorageBlocks;
 import io.github.muxue1230.mi.storage.neoforge.pallet.PalletItem;
 import io.github.muxue1230.mi.storage.port.MultiblockRackLookup;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.MoverType;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.phys.AABB;
@@ -31,22 +37,42 @@ import java.util.UUID;
 import java.util.function.Predicate;
 
 /**
- * 托盘叉车（S1 收尾）：可骑乘的实体，持 1 个整托单元槽。
+ * 托盘叉车（工业驾驶版）：可骑乘、汽车式操控、真实重力/碰撞/爬半砖、左键回收与门架升降取放。
  *
- * <p>人工上下架：潜行 + 右键时 {@link #pickFrom} 从货架/辊筒/存取口/分拣器/称重台/托盘机/地面托盘取一托进槽；
- * {@link #placeInto} 把槽内那一托放进去。无空位/满则拒绝，拾放不复制不丢失。</p>
- *
- * <p>驾驶：普通右键叉车骑乘（{@code startRiding}）后，实体每 tick 沿**乘客的朝向**前进一点 ——
- * 服务端可算，所以 gametest 能验「骑上去会动」，不需要客户端输入。</p>
- *
- * <p><b>渲染</b>：{@code ForkliftRenderer} 用占位贴图贴一个长方体（世界里看得见），
- * 真模型留到美术 pass。</p>
+ * <ul>
+ *   <li><b>驾驶（汽车式）</b>：普通右键上车；W 加速前进、S 刹车并倒车、A/D 转向（不随鼠标视角乱转，倒车反向转向），
+ *       松手自动滑行刹停；具备重力、墙体阻挡与 {@code 0.6} 格步高（可爬半砖/台阶）。</li>
+ *   <li><b>骑乘货叉操作</b>：按 R 键取放车头前方 1–2 格托盘/货架（按当前门架层高优先搜索），
+ *       按 V 键循环切换门架高度（0=底层、1=+1格、2=+2格）。</li>
+ *   <li><b>下车人工上下架</b>：潜行 + 右键叉车沿相邻面搜索（优先玩家朝向侧）取放整托。</li>
+ *   <li><b>左键回收</b>：非骑乘状态下玩家左键敲拆叉车，生存模式返还叉车生成物品；无论模式所载整托一律守恒掉落。</li>
+ * </ul>
  */
 public class ForkliftEntity extends Entity implements ItemEndpoint {
-    /** 被驾驶时每 tick 前进的距离（格）。 */
-    public static final double RIDE_SPEED = 0.1D;
+    /** 前进极速（格/tick）。 */
+    public static final double MAX_FORWARD_SPEED = 0.22D;
+    /** 倒车极速（格/tick）。 */
+    public static final double MAX_REVERSE_SPEED = 0.12D;
+    /** 前进加速度（格/tick²）。 */
+    public static final double ACCEL_PER_TICK = 0.025D;
+    /** 倒车加速度（格/tick²）。 */
+    public static final double REVERSE_ACCEL_PER_TICK = 0.018D;
+    /** 反向刹车减速度（格/tick²）。 */
+    public static final double BRAKE_DECEL_PER_TICK = 0.045D;
+    /** 松油门滑行减速度（格/tick²）。 */
+    public static final double COAST_DECEL_PER_TICK = 0.025D;
+    /** 转向角速度（度/tick）。 */
+    public static final float TURN_SPEED_DEG = 4.5F;
+    /** 重力加速度（格/tick²）。 */
+    public static final double GRAVITY = 0.08D;
+    /** 最大门架高度档位（0=地面、1=+1格、2=+2格）。 */
+    public static final int MAX_MAST_LEVEL = 2;
+
+    /** 兼容保留：等同前进极速。 */
+    public static final double RIDE_SPEED = MAX_FORWARD_SPEED;
 
     private static final String TAG_UNIT = "unit";
+    private static final String TAG_MAST_LEVEL = "mast_level";
 
     private static final EntityDataAccessor<ItemStack> DATA_CARGO =
             SynchedEntityData.defineId(ForkliftEntity.class, EntityDataSerializers.ITEM_STACK);
@@ -54,14 +80,32 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
             SynchedEntityData.defineId(ForkliftEntity.class, EntityDataSerializers.ITEM_STACK);
     private static final EntityDataAccessor<Float> DATA_CARGO_FILL =
             SynchedEntityData.defineId(ForkliftEntity.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Integer> DATA_MAST_LEVEL =
+            SynchedEntityData.defineId(ForkliftEntity.class, EntityDataSerializers.INT);
 
     @Nullable
     private ItemStack unit;
+    private int mastLevel;
+
+    // 驾驶输入与状态（由客户端输入或测试直接驱动）
+    private float inputThrottle;
+    private float inputSteer;
+    private double forwardSpeed;
+
+    // 客户端门架平滑插值
+    private float prevRenderLiftHeight;
+    private float renderLiftHeight;
+
+    // 客户端远端实体插值
+    private int lerpSteps;
+    private double lerpX;
+    private double lerpY;
+    private double lerpZ;
+    private double lerpYRot;
+    private double lerpXRot;
 
     public ForkliftEntity(EntityType<?> type, Level level) {
         super(type, level);
-        // 保持无碰撞：骑乘时可穿过方块/设施自由移动（打开碰撞在 GameTest 下会让世界 tick 暴涨，实测卡死）
-        this.noPhysics = true;
     }
 
     @Override
@@ -69,9 +113,20 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
         builder.define(DATA_CARGO, ItemStack.EMPTY);
         builder.define(DATA_CARGO_ITEM, ItemStack.EMPTY);
         builder.define(DATA_CARGO_FILL, 0.0F);
+        builder.define(DATA_MAST_LEVEL, 0);
     }
 
-    // ---------------- 载货 ----------------
+    @Override
+    public float maxUpStep() {
+        return 0.6F;
+    }
+
+    @Override
+    public ItemStack getPickResult() {
+        return new ItemStack(MiStorageBlocks.FORKLIFT_SPAWN_ITEM.get());
+    }
+
+    // ---------------- 载货与门架高度 ----------------
 
     @Nullable
     public ItemStack unit() {
@@ -95,6 +150,31 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
     public float clientCargoFill() {
         Float fill = entityData.get(DATA_CARGO_FILL);
         return fill == null ? 0.0F : Math.min(1.0F, Math.max(0.0F, fill));
+    }
+
+    public int mastLevel() {
+        return level().isClientSide ? entityData.get(DATA_MAST_LEVEL) : mastLevel;
+    }
+
+    private float targetLiftHeight() {
+        int level = Mth.clamp(mastLevel(), 0, MAX_MAST_LEVEL);
+        return level * 0.90F + (!clientCargo().isEmpty() && level == 0 ? 0.14F : 0.0F);
+    }
+
+    /** 客户端渲染用平滑货叉抬升高度。 */
+    public float renderLiftHeight(float partialTick) {
+        return Mth.lerp(partialTick, prevRenderLiftHeight, renderLiftHeight);
+    }
+
+    /** 循环切换门架高度档位（0 → 1 → 2 → 0）。 */
+    public boolean cycleMastLevel(@Nullable Player player) {
+        mastLevel = (mastLevel + 1) % (MAX_MAST_LEVEL + 1);
+        entityData.set(DATA_MAST_LEVEL, mastLevel);
+        if (player != null) {
+            player.displayClientMessage(
+                    Component.translatable("message.mi_storage.forklift.mast", String.valueOf(mastLevel)), true);
+        }
+        return true;
     }
 
     private void syncCargo() {
@@ -150,7 +230,7 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
         return unit != null && filter.test(unit) ? 1 : 0;
     }
 
-    // ---------------- 人工上下架 ----------------
+    // ---------------- 人工上下架与骑乘货叉动作 ----------------
 
     /**
      * 从目标方块取一个整托进叉车槽。
@@ -163,7 +243,6 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
         }
         BlockEntity be = level.getBlockEntity(pos);
         if (be instanceof io.github.muxue1230.mi.storage.neoforge.rack.RackControllerBlockEntity host) {
-            // 货架：取第一个占用库位的整托
             var rack = host.storage();
             for (int loc = 0; rack != null && loc < rack.slots(); loc++) {
                 UUID id = rack.index().get(loc);
@@ -197,7 +276,6 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
             return false;
         }
         if (be instanceof io.github.muxue1230.mi.storage.neoforge.pallet.PalletBlockEntity pallet) {
-            // 地面上摆着的托盘 / 物料笼方块：连方块带记录一起提走（抑制 onRemove 的兜底掉落）
             PalletItem container = pallet.getBlockState().getBlock()
                     instanceof io.github.muxue1230.mi.storage.neoforge.pallet.PalletBlock block
                     ? block.palletItem() : null;
@@ -212,7 +290,6 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
             return true;
         }
         if (be instanceof io.github.muxue1230.mi.storage.neoforge.palletmachine.PalletMachineBlockEntity machine) {
-            // 码垛机 / 拆垛机的托盘槽：取走槽内整托或回收的空托
             ItemStack pallet = machine.palletSlot();
             if (pallet.isEmpty() || !(pallet.getItem() instanceof PalletItem)) {
                 return false;
@@ -246,7 +323,6 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
         }
         BlockEntity be = level.getBlockEntity(pos);
         if (be == null) {
-            // 空位：把整托/空托放成地面上的托盘 / 物料笼方块（保留 pallet_id）
             if (!level.getBlockState(pos).canBeReplaced()
                     || !(unit.getItem() instanceof PalletItem palletItem)
                     || !(palletItem.getBlock()
@@ -280,7 +356,7 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
                 PalletRegistry.get(level).update(id, record);
             }
             if (host.insertPallet(record) < 0) {
-                return false; // 架满：拒绝，单元留在叉车上
+                return false;
             }
             unit = null;
             syncCargo();
@@ -309,7 +385,6 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
             return true;
         }
         if (be instanceof io.github.muxue1230.mi.storage.neoforge.palletmachine.PalletMachineBlockEntity machine) {
-            // 拆垛机托盘槽收带记录的整托（canPlaceItem 校验）；码垛机托盘槽只出不进
             int slot = io.github.muxue1230.mi.storage.neoforge.palletmachine.PalletMachineBlockEntity.PALLET_SLOT;
             if (!machine.getItem(slot).isEmpty() || !machine.canPlaceItem(slot, unit)) {
                 return false;
@@ -321,13 +396,84 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
         }
         if (be instanceof ItemEndpoint endpoint) {
             if (!endpoint.insert(unit.copy(), false).isEmpty()) {
-                return false; // 对方满了
+                return false;
             }
             unit = null;
             syncCargo();
             return true;
         }
         return false;
+    }
+
+    /**
+     * 骑乘态货叉操作（按 R 触发）：
+     * 按当前门架高度优先搜索车头前方 1–2 格进行取放；
+     * 放货时优先放入货架/机器/端点，找不到才放回地面空位（避免空中悬放）。
+     */
+    public boolean performForkAction(ServerLevel level, @Nullable Player player) {
+        Direction facing = Direction.fromYRot(this.getYRot());
+        BlockPos base = this.blockPosition();
+        int[] yOffsets = mastPriorityOffsets();
+
+        if (unit == null) {
+            for (int dy : yOffsets) {
+                if (pickFrom(level, base.relative(facing, 1).above(dy))
+                        || pickFrom(level, base.relative(facing, 2).above(dy))) {
+                    notifyAction(player, "message.mi_storage.forklift.picked");
+                    return true;
+                }
+            }
+            for (int dy : yOffsets) {
+                if (pickFrom(level, base.above(dy))) {
+                    notifyAction(player, "message.mi_storage.forklift.picked");
+                    return true;
+                }
+            }
+            notifyAction(player, "message.mi_storage.forklift.no_target");
+            return false;
+        }
+
+        // Pass 1：优先放进货架、机器或端点方块
+        for (int dy : yOffsets) {
+            for (int dist = 1; dist <= 2; dist++) {
+                BlockPos target = base.relative(facing, dist).above(dy);
+                if (level.getBlockEntity(target) != null || MultiblockRackLookup.hostAt(level, target) != null) {
+                    if (placeInto(level, target)) {
+                        notifyAction(player, "message.mi_storage.forklift.placed");
+                        return true;
+                    }
+                }
+            }
+        }
+        // Pass 2：无合适货架/机器时放回地面空位（不悬空放置）
+        for (int dist = 1; dist <= 2; dist++) {
+            BlockPos target = base.relative(facing, dist);
+            if (level.getBlockEntity(target) == null && canPlaceInto(level, target) && placeInto(level, target)) {
+                notifyAction(player, "message.mi_storage.forklift.placed");
+                return true;
+            }
+        }
+        notifyAction(player, "message.mi_storage.forklift.cannot_place");
+        return false;
+    }
+
+    private int[] mastPriorityOffsets() {
+        int[] offsets = new int[MAX_MAST_LEVEL + 1];
+        int current = Mth.clamp(mastLevel, 0, MAX_MAST_LEVEL);
+        offsets[0] = current;
+        int idx = 1;
+        for (int dy = 0; dy <= MAX_MAST_LEVEL; dy++) {
+            if (dy != current) {
+                offsets[idx++] = dy;
+            }
+        }
+        return offsets;
+    }
+
+    private static void notifyAction(@Nullable Player player, String key) {
+        if (player != null) {
+            player.displayClientMessage(Component.translatable(key), true);
+        }
     }
 
     /** 叉车被移除时把所载整托掉出来（守恒）。 */
@@ -338,21 +484,44 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
         var stack = unit.copy();
         unit = null;
         syncCargo();
-        var item = new net.minecraft.world.entity.item.ItemEntity(
-                serverLevel, getX(), getY() + 0.5D, getZ(), stack);
+        var item = new ItemEntity(serverLevel, getX(), getY() + 0.5D, getZ(), stack);
         serverLevel.addFreshEntity(item);
     }
 
-    /** 可被客户端射线选中（原版 {@code Entity} 默认 false，否则右键点不到、无法骑乘/上下架）。 */
+    /** 可被客户端射线选中（右键骑乘/上下架、左键回收）。 */
     @Override
     public boolean isPickable() {
+        return true;
+    }
+
+    /** 玩家左键敲拆回收叉车；骑乘自身时禁止误拆，所载整托一律守恒掉落。 */
+    @Override
+    public boolean hurt(DamageSource source, float amount) {
+        if (this.isRemoved() || this.level().isClientSide) {
+            return true;
+        }
+        if (this.isInvulnerableTo(source)) {
+            return false;
+        }
+        if (!(source.getEntity() instanceof Player player) || this.hasPassenger(player)) {
+            return false;
+        }
+        this.markHurt();
+        dropUnit();
+        if (!player.isCreative() && this.level() instanceof ServerLevel serverLevel) {
+            ItemEntity drop = new ItemEntity(
+                    serverLevel, getX(), getY() + 0.4D, getZ(),
+                    new ItemStack(MiStorageBlocks.FORKLIFT_SPAWN_ITEM.get()));
+            serverLevel.addFreshEntity(drop);
+        }
+        this.discard();
         return true;
     }
 
     /**
      * 玩家右键叉车：
      * <ul>
-     *   <li>普通右键：骑乘驾驶（沿乘客朝向固定速度前进，无碰撞可穿行）；</li>
+     *   <li>普通右键：骑乘驾驶（汽车式 W/S/A/D，R 取放、V 升降门架）；</li>
      *   <li>潜行 + 右键：空槽时从叉车紧邻的方块里找一托取走（优先玩家朝向侧，找不到再试其余相邻面）；
      *       槽里有货时放到紧邻的可放位置（跳过被玩家/生物占着的格子，优先玩家朝向侧）。</li>
      * </ul>
@@ -366,7 +535,11 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
             if (player.getVehicle() != null) {
                 return InteractionResult.PASS;
             }
-            return player.startRiding(this, true) ? InteractionResult.CONSUME : InteractionResult.PASS;
+            if (player.startRiding(this, true)) {
+                notifyAction(player, "message.mi_storage.forklift.controls");
+                return InteractionResult.CONSUME;
+            }
+            return InteractionResult.PASS;
         }
         BlockPos base = blockPosition();
         Direction[] order = searchOrder(player);
@@ -390,7 +563,7 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
         return InteractionResult.PASS;
     }
 
-    /** 相邻面搜索顺序：先玩家朝向侧（保持与旧交互一致），再左右 / 背面 / 上下。 */
+    /** 相邻面搜索顺序：先玩家朝向侧，再左右 / 背面 / 上下。 */
     private static Direction[] searchOrder(Player player) {
         Direction facing = Direction.fromYRot(player.getYRot());
         return new Direction[]{
@@ -399,7 +572,7 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
         };
     }
 
-    /** 放置前检查：空位不能被玩家/生物占着（别把托盘塞到脚底下），机器/货架等方块位不受此限。 */
+    /** 放置前检查：空位不能被玩家/生物占着，机器/货架等方块位不受此限。 */
     private boolean canPlaceInto(ServerLevel level, BlockPos pos) {
         if (!level.getBlockState(pos).canBeReplaced()) {
             return true;
@@ -408,7 +581,23 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
                 e -> e != this && !e.isSpectator() && !(e instanceof ItemEntity)).isEmpty();
     }
 
-    // ---------------- 骑乘 ----------------
+    // ---------------- 汽车式骑乘驾驶与物理 ----------------
+
+    /** 设置驾驶输入（油门 throttle 与转向 steer 均夹在 -1..1）。 */
+    public void setDrivingInput(float throttle, float steer) {
+        this.inputThrottle = Mth.clamp(throttle, -1.0F, 1.0F);
+        this.inputSteer = Mth.clamp(steer, -1.0F, 1.0F);
+    }
+
+    public double forwardSpeed() {
+        return forwardSpeed;
+    }
+
+    @Override
+    @Nullable
+    public LivingEntity getControllingPassenger() {
+        return getFirstPassenger() instanceof LivingEntity living ? living : null;
+    }
 
     @Override
     protected boolean canAddPassenger(Entity passenger) {
@@ -420,36 +609,109 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
         if (!this.hasPassenger(passenger)) {
             return;
         }
-        moveFunction.accept(passenger, this.getX(), this.getY() + 0.6D, this.getZ());
+        moveFunction.accept(passenger, this.getX(), this.getY() + 0.62D, this.getZ());
+    }
+
+    @Override
+    public void lerpTo(double x, double y, double z, float yRot, float xRot, int steps) {
+        this.lerpX = x;
+        this.lerpY = y;
+        this.lerpZ = z;
+        this.lerpYRot = yRot;
+        this.lerpXRot = xRot;
+        this.lerpSteps = Math.max(1, steps);
+    }
+
+    private void tickLerp() {
+        if (this.lerpSteps <= 0) {
+            return;
+        }
+        double nx = this.getX() + (this.lerpX - this.getX()) / (double) this.lerpSteps;
+        double ny = this.getY() + (this.lerpY - this.getY()) / (double) this.lerpSteps;
+        double nz = this.getZ() + (this.lerpZ - this.getZ()) / (double) this.lerpSteps;
+        double dyaw = Mth.wrapDegrees(this.lerpYRot - (double) this.getYRot());
+        float nyRot = this.getYRot() + (float) dyaw / (float) this.lerpSteps;
+        float nxRot = this.getXRot() + (float) (this.lerpXRot - (double) this.getXRot()) / (float) this.lerpSteps;
+        this.lerpSteps--;
+        this.setPos(nx, ny, nz);
+        this.setRot(nyRot, nxRot);
     }
 
     @Override
     public void tick() {
         super.tick();
         if (this.level().isClientSide) {
+            prevRenderLiftHeight = renderLiftHeight;
+            renderLiftHeight += (targetLiftHeight() - renderLiftHeight) * 0.25F;
+            if (isControlledByLocalInstance()) {
+                this.lerpSteps = 0;
+                stepDriving();
+            } else {
+                tickLerp();
+            }
             return;
         }
-        // 被驾驶时沿乘客朝向前进并同步车头朝向
-        if (getFirstPassenger() instanceof LivingEntity rider) {
-            this.setYRot(rider.getYRot());
-            Vec3 forward = Vec3.directionFromRotation(0.0F, rider.getYRot()).scale(RIDE_SPEED);
-            this.setDeltaMovement(forward);
-            this.move(net.minecraft.world.entity.MoverType.SELF, this.getDeltaMovement());
+        // 真人玩家骑乘时由客户端预测 + 原版 ServerboundMoveVehiclePacket 同步位置，避免服务端重复位移
+        if (getControllingPassenger() instanceof ServerPlayer sp && sp.connection != null) {
+            return;
+        }
+        if (getControllingPassenger() == null) {
+            inputThrottle = 0.0F;
+            inputSteer = 0.0F;
+        }
+        stepDriving();
+    }
+
+    private void stepDriving() {
+        // 1. 油门 / 刹车 / 滑行速度积分
+        if (inputThrottle > 0.01F) {
+            if (forwardSpeed < 0.0D) {
+                forwardSpeed = Math.min(0.0D, forwardSpeed + BRAKE_DECEL_PER_TICK);
+            } else {
+                forwardSpeed = Math.min(MAX_FORWARD_SPEED, forwardSpeed + ACCEL_PER_TICK * inputThrottle);
+            }
+        } else if (inputThrottle < -0.01F) {
+            if (forwardSpeed > 0.0D) {
+                forwardSpeed = Math.max(0.0D, forwardSpeed - BRAKE_DECEL_PER_TICK);
+            } else {
+                forwardSpeed = Math.max(-MAX_REVERSE_SPEED, forwardSpeed + REVERSE_ACCEL_PER_TICK * inputThrottle);
+            }
         } else {
-            this.setDeltaMovement(Vec3.ZERO);
+            if (forwardSpeed > 0.0D) {
+                forwardSpeed = Math.max(0.0D, forwardSpeed - COAST_DECEL_PER_TICK);
+            } else if (forwardSpeed < 0.0D) {
+                forwardSpeed = Math.min(0.0D, forwardSpeed + COAST_DECEL_PER_TICK);
+            }
+        }
+
+        // 2. 汽车式转向：不读鼠标视角；A(steer=+1) 左转减小 yRot，D(steer=-1) 右转增大 yRot；倒车反向转向
+        if (Math.abs(inputSteer) > 0.01F) {
+            float dir = forwardSpeed < -0.01D ? 1.0F : -1.0F;
+            float deltaYaw = dir * inputSteer * TURN_SPEED_DEG;
+            this.setYRot(this.getYRot() + deltaYaw);
+            if (getControllingPassenger() instanceof LivingEntity rider) {
+                rider.setYRot(rider.getYRot() + deltaYaw);
+                rider.setYHeadRot(rider.getYHeadRot() + deltaYaw);
+            }
+        }
+
+        // 3. 沿车头自身朝向位移 + 重力 + 真实方块碰撞（含 maxUpStep=0.6 爬半砖）
+        Vec3 heading = Vec3.directionFromRotation(0.0F, this.getYRot());
+        double vy = this.isNoGravity() ? 0.0D : Math.max(-0.98D, this.getDeltaMovement().y - GRAVITY);
+        this.setDeltaMovement(heading.x * forwardSpeed, vy, heading.z * forwardSpeed);
+        this.move(MoverType.SELF, this.getDeltaMovement());
+        if (this.horizontalCollision) {
+            forwardSpeed = 0.0D;
+        }
+        if (this.onGround() || this.verticalCollision) {
+            Vec3 m = this.getDeltaMovement();
+            this.setDeltaMovement(m.x, 0.0D, m.z);
         }
     }
 
-    /**
-     * 被移除时掉出所载整托（守恒）。
-     *
-     * <p>不能只在 {@code tick()} 里判 {@code isRemoved()} —— 被移除的实体不再 tick，
-     * 那个分支是死代码。真正的收尾点是这里。</p>
-     */
+    /** 被移除时掉出所载整托（守恒；UNLOADED_TO_CHUNK 不掉防复制）。 */
     @Override
-    public void remove(net.minecraft.world.entity.Entity.RemovalReason reason) {
-        // 只在「真被销毁」时掉托。UNLOADED_TO_CHUNK / 存盘路径不该掉 ——
-        // 那里掉出来就是复制（实体还会被存回磁盘，物品又多一份）。
+    public void remove(Entity.RemovalReason reason) {
         if (reason.shouldDestroy()) {
             dropUnit();
         }
@@ -457,9 +719,10 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
     }
 
     /** 诊断用：把 canAddPassenger 暴露给测试（原方法是 protected）。 */
-    public boolean debugCanAddPassenger(net.minecraft.world.entity.Entity passenger) {
+    public boolean debugCanAddPassenger(Entity passenger) {
         return this.canAddPassenger(passenger);
     }
+
     // ---------------- 存读档 ----------------
 
     @Override
@@ -467,14 +730,21 @@ public class ForkliftEntity extends Entity implements ItemEndpoint {
         if (unit != null) {
             tag.put(TAG_UNIT, unit.save(this.level().registryAccess()));
         }
+        if (mastLevel != 0) {
+            tag.putInt(TAG_MAST_LEVEL, mastLevel);
+        }
     }
 
     @Override
     protected void readAdditionalSaveData(CompoundTag tag) {
-        unit = tag.contains(TAG_UNIT) ? ItemStack.parseOptional(this.level().registryAccess(), tag.getCompound(TAG_UNIT)) : null;
+        unit = tag.contains(TAG_UNIT)
+                ? ItemStack.parseOptional(this.level().registryAccess(), tag.getCompound(TAG_UNIT))
+                : null;
         if (unit != null && unit.isEmpty()) {
             unit = null;
         }
+        mastLevel = tag.contains(TAG_MAST_LEVEL) ? Mth.clamp(tag.getInt(TAG_MAST_LEVEL), 0, MAX_MAST_LEVEL) : 0;
+        entityData.set(DATA_MAST_LEVEL, mastLevel);
         syncCargo();
     }
 }

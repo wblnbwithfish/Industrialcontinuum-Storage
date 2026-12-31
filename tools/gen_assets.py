@@ -168,6 +168,15 @@ EN_US_LANG: dict[str, str] = {
     "research.mi_storage.controlled_zones.desc": "Build enclosed temperature-controlled cold rooms and hazard containment stores.",
     "research.mi_storage.mobile_logistics": "Forklifts & Guided AGV Logistics",
     "research.mi_storage.mobile_logistics.desc": "Deploy rideable pallet forklifts, floor guide markers, and autonomous guided vehicles.",
+    "key.categories.mi_storage": "MI: Storage",
+    "key.mi_storage.forklift_fork": "Forklift Pick / Place",
+    "key.mi_storage.forklift_mast": "Forklift Mast Height",
+    "message.mi_storage.forklift.controls": "Forklift: W/S Drive & Reverse | A/D Steer | R Pick/Place | V Mast",
+    "message.mi_storage.forklift.picked": "Pallet loaded onto forks",
+    "message.mi_storage.forklift.placed": "Pallet placed from forks",
+    "message.mi_storage.forklift.no_target": "No pallet found in front of forks",
+    "message.mi_storage.forklift.cannot_place": "Cannot place pallet here",
+    "message.mi_storage.forklift.mast": "Mast height: +%s",
 }
 
 ZH_CN_LANG: dict[str, str] = {
@@ -258,6 +267,15 @@ ZH_CN_LANG: dict[str, str] = {
     "research.mi_storage.controlled_zones.desc": "围护封闭空间以运行可调温冷库与危险品隔离库区。",
     "research.mi_storage.mobile_logistics": "叉车与 AGV 移动物流",
     "research.mi_storage.mobile_logistics.desc": "制造可骑乘托盘叉车、地面导引标记与自动导引车（AGV）。",
+    "key.categories.mi_storage": "现代工业：仓储",
+    "key.mi_storage.forklift_fork": "叉车货叉取放",
+    "key.mi_storage.forklift_mast": "叉车门架升降",
+    "message.mi_storage.forklift.controls": "叉车：W/S 前进与倒车 | A/D 转向 | R 取放托盘 | V 门架高度",
+    "message.mi_storage.forklift.picked": "已挑起整托",
+    "message.mi_storage.forklift.placed": "已放下整托",
+    "message.mi_storage.forklift.no_target": "前方货叉范围内没有可取整托",
+    "message.mi_storage.forklift.cannot_place": "此处无法放下整托",
+    "message.mi_storage.forklift.mast": "门架高度：+%s 格",
 }
 
 # ==================== 基础调色板（对齐 Core 0.8.2） ====================

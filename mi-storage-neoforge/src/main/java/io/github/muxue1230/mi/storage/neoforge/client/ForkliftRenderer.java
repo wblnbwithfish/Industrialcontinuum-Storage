@@ -71,21 +71,28 @@ public class ForkliftRenderer extends EntityRenderer<ForkliftEntity> {
         // 顶棚琥珀警示灯（tile 1,1）
         PlaceholderBoxRenderer.part(vc, pose, packedLight, -0.08F, 1.48F, -0.48F,  0.08F, 1.60F, -0.32F, 1, 1);
 
-        // 6. 前置双立柱钢质门架 + 货叉架 + 双货叉（tile 2,0）
+        // 6. 前置双立柱固定外门架 + 动态伸缩内门架 + 随门架升降的货叉架/双货叉（tile 2,0）
+        float liftY = entity.renderLiftHeight(partialTick);
         PlaceholderBoxRenderer.part(vc, pose, packedLight, -0.32F, 0.14F, 0.48F, -0.22F, 1.56F, 0.58F, 2, 0);
         PlaceholderBoxRenderer.part(vc, pose, packedLight,  0.22F, 0.14F, 0.48F,  0.32F, 1.56F, 0.58F, 2, 0);
         // 门架横梁
         PlaceholderBoxRenderer.part(vc, pose, packedLight, -0.32F, 1.46F, 0.48F,  0.32F, 1.56F, 0.58F, 2, 0);
-        PlaceholderBoxRenderer.part(vc, pose, packedLight, -0.36F, 0.16F, 0.56F,  0.36F, 0.46F, 0.62F, 2, 0);
-        // 两根前伸钢质货叉
-        PlaceholderBoxRenderer.part(vc, pose, packedLight, -0.30F, 0.08F, 0.60F, -0.18F, 0.14F, 1.24F, 2, 0);
-        PlaceholderBoxRenderer.part(vc, pose, packedLight,  0.18F, 0.08F, 0.60F,  0.30F, 0.14F, 1.24F, 2, 0);
+        if (liftY > 0.25F) {
+            float innerTop = 1.56F + liftY;
+            PlaceholderBoxRenderer.part(vc, pose, packedLight, -0.24F, 0.80F, 0.50F, -0.17F, innerTop, 0.56F, 2, 0);
+            PlaceholderBoxRenderer.part(vc, pose, packedLight,  0.17F, 0.80F, 0.50F,  0.24F, innerTop, 0.56F, 2, 0);
+            PlaceholderBoxRenderer.part(vc, pose, packedLight, -0.24F, innerTop - 0.08F, 0.50F, 0.24F, innerTop, 0.56F, 2, 0);
+        }
+        // 可升降货叉架与两根前伸钢质货叉
+        PlaceholderBoxRenderer.part(vc, pose, packedLight, -0.36F, 0.16F + liftY, 0.56F,  0.36F, 0.46F + liftY, 0.62F, 2, 0);
+        PlaceholderBoxRenderer.part(vc, pose, packedLight, -0.30F, 0.08F + liftY, 0.60F, -0.18F, 0.14F + liftY, 1.24F, 2, 0);
+        PlaceholderBoxRenderer.part(vc, pose, packedLight,  0.18F, 0.08F + liftY, 0.60F,  0.30F, 0.14F + liftY, 1.24F, 2, 0);
 
-        // 7. 货叉上的同步整托与货物堆叠
+        // 7. 货叉上的同步整托与货物堆叠（随货叉同步升降）
         ItemStack cargo = entity.clientCargo();
         if (!cargo.isEmpty()) {
             poseStack.pushPose();
-            poseStack.translate(0.0F, 0.28F, 0.92F);
+            poseStack.translate(0.0F, 0.28F + liftY, 0.92F);
             poseStack.scale(0.58F, 0.58F, 0.58F);
             itemRenderer.renderStatic(cargo, ItemDisplayContext.FIXED, packedLight, OverlayTexture.NO_OVERLAY,
                     poseStack, buffer, entity.level(), entity.getId());
@@ -98,7 +105,7 @@ public class ForkliftRenderer extends EntityRenderer<ForkliftEntity> {
                 float scale = 0.28F + 0.10F * fill;
                 for (int i = 0; i < layers; i++) {
                     poseStack.pushPose();
-                    poseStack.translate(0.0F, 0.48F + i * (scale * 0.42F), 0.92F);
+                    poseStack.translate(0.0F, 0.48F + liftY + i * (scale * 0.42F), 0.92F);
                     if (i % 2 == 1) {
                         poseStack.mulPose(Axis.YP.rotationDegrees(45.0F));
                     }

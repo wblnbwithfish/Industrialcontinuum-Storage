@@ -1,8 +1,12 @@
 # HANDOFF（每次会话结束更新）
 
-- main HEAD: 22b2e45（待本地新提交）：包前缀 `io.github.muxue1230.mi.storage`（命名空间 `mi_storage`），`mi-api` **0.10.0**、运行期 Core `industrial-continuum-neoforge-0.8.3.jar`（`mods.toml` 要求 `[0.8.3,)`）；已完成 S1–S3 全套仓储设施、低温储罐主动保冷（MI 原生 `EnergyPort` 直连 `mi:lv_cable` 焦耳/瓦特，移除 FE 适配）、立体仓库堆垛机磨损停机与扳手维护、生存合成与 11 主题研究树、世界内货物/液位/堆垛机渲染与客户端实时同步、`mi-api 0.9.0/0.10.0` 多方块货架与储罐状态读数、以及四阶段全项目 CI 加固
-- 绿基线: **240 单测（40 个测试类，0 失败/错误/跳过）+ 176 GameTest + `python tools/balance_check.py` + 四阶段 `python tools/ci_check.py`**（Core `0.8.3` / `mi-api 0.10.0`）
-  最新一轮（升级 Core `0.8.3` + `mi-api 0.10.0`，闭环 Issue #2 并通过真低压电缆供电联测）：
+- main HEAD: 410ff25（待本地新提交）：包前缀 `io.github.muxue1230.mi.storage`（命名空间 `mi_storage`），`mi-api` **0.10.0**、运行期 Core `industrial-continuum-neoforge-0.8.3.jar`（`mods.toml` 要求 `[0.8.3,)`）；已完成 S1–S3 全套仓储设施、全套工业叉车改造（汽车式 WASD 驾驶/重力碰撞/左键回收/门架升降与骑乘取放）、低温储罐主动保冷（MI 原生 `EnergyPort` 直连 `mi:lv_cable` 焦耳/瓦特，移除 FE 适配）、立体仓库堆垛机磨损停机与扳手维护、生存合成与 11 主题研究树、世界内货物/液位/堆垛机渲染与客户端实时同步、`mi-api 0.9.0/0.10.0` 多方块货架与储罐状态读数、以及四阶段全项目 CI 加固
+- 绿基线: **240 单测（40 个测试类，0 失败/错误/跳过）+ 179 GameTest + `python tools/balance_check.py` + 四阶段 `python tools/ci_check.py`**（Core `0.8.3` / `mi-api 0.10.0`）
+  最新一轮（工业叉车全套重构：汽车式 WASD 操控 + 真实物理碰撞/重力/爬半砖 + 左键回收 + 骑乘货叉取放与动态门架升降）：
+  - `ForkliftEntity` 开启真实物理（移除 `noPhysics = true`，`maxUpStep() = 0.6F` 爬半砖），新增汽车式驾驶积分（`MAX_FORWARD_SPEED = 0.22`、`MAX_REVERSE_SPEED = 0.12`、滑行刹停、倒车反向转向、不随鼠标视角乱转、`lerpTo` 平滑插值、真人乘客走客户端预测 + 原版 `ServerboundMoveVehiclePacket`）、`hurt()` 左键敲拆回收（骑乘防误拆、生存返生成物品、无论模式掉托守恒）、以及骑乘态 `performForkAction`（前方 1–2 格按门架层高优先取放）与 `cycleMastLevel`（`0/1/2` 档位、`DATA_MAST_LEVEL` 同步与存档）；
+  - 新增 C2S `ForkliftActionPayload`（`mi_storage:forklift_action`，校验驾驶乘客）并在 `MiStorageNeoForge` 注册；新增客户端专用 `ForkliftClientInput`（采集 `WASD` + `R` 取放 / `V` 升降门架，在 `MiStorageClient` 注册）；升级 `ForkliftRenderer` 渲染伸缩内门架与随货叉同步升降的整托/货物；
+  - `tools/gen_assets.py` 补齐 9 个叉车按键与提示双语键、`tools/gen_manual.py` 重生成 `docs/MANUAL.md`；`ForkliftGameTests` 替换旧驾驶用例并新增 3 条（物理/墙体/半砖、左键敲拆回收、骑乘态货叉与门架高度），总计 **179 GameTest**；
+  上一轮（`410ff25`：升级 Core `0.8.3` + `mi-api 0.10.0`，闭环 Issue #2 并通过真低压电缆供电联测）：
   - `gradle.properties` 升至 `mi_api_version=0.10.0`，`neoforge.mods.toml` 要求 `mi [0.8.3,)`，`.github/workflows/ci.yml` 默认拉取 `v0.8.3/industrial-continuum-neoforge-0.8.3.jar`；本地 `libs/` 与 `gradle/local-repo/` 已同步 `Core 0.8.3` 与 `mi-api 0.10.0` 并通过 SHA-256 校验；
   - `CryoTankGameTests` 新增 `cryo_tank_powered_by_core_lv_cable_suppresses_boil_off`：验证 `MiApi.ports().energy(...)` 识别低温储罐能源口、`mi:creative_generator → mi:lv_cable → mi_storage:cryo_tank` 真电网供电抑制蒸发（`boiledOff=0`），断开电缆并耗尽缓冲后恢复蒸发且 `amount + boiledOff == 10000L` 守恒；
   上一轮（`22b2e45`：低温储罐重构为 MI 原生 `EnergyPort`（J/W），彻底移除 NeoForge FE 适配）：

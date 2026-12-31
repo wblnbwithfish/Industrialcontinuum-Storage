@@ -2,6 +2,13 @@
 
 ## 未发布（接手整理）
 
+### 叉车 · 工业叉车全套重构（汽车式 WASD 驾驶、物理碰撞、左键回收与动态门架升降）
+
+- `ForkliftEntity` 开启真实重力与方块碰撞（移除 `noPhysics = true`，`maxUpStep() = 0.6F` 爬半砖），重构为汽车式操控（W 加速前进、S 刹车并倒车、A/D 转向且倒车反向、松手滑行刹停、不随鼠标视角乱跑），补齐 `lerpTo` 插值与 `getControllingPassenger()` 联动原版载具同步包；
+- 新增 `hurt()` 左键敲拆回收（骑乘自身防误拆，生存模式返还 `forklift_spawn_egg`，无论模式所载整托一律守恒掉落）与 `getPickResult()`；
+- 新增骑乘态 `performForkAction`（`R` 键取放前方 1–2 格整托，优先货架/机器/端点）与 `cycleMastLevel`（`V` 键循环 `0/+1/+2` 格，`DATA_MAST_LEVEL` 同步及存读档）；新增 `ForkliftActionPayload` 与客户端专用 `ForkliftClientInput`；升级 `ForkliftRenderer` 渲染动态伸缩内门架与随货叉同步升降的托盘/货物；
+- 同步 `tools/gen_assets.py` 双语键与 `tools/gen_manual.py` 手册；`ForkliftGameTests` 替换 `forklift_car_style_driving_and_steering` 并新增物理/左键回收/骑乘货叉门架 3 条 GameTest，绿基线升级为 **240 单测（40 类）+ 179 GameTest**。
+
 ### 依赖与联测 · 升级 Core `0.8.3` 与 `mi-api 0.10.0`（Issue #2 闭环）
 
 - 升级 `mi_api_version=0.10.0`、`mods.toml` 运行期要求 `mi [0.8.3,)`，CI 默认拉取官方发布 `industrial-continuum-neoforge-0.8.3.jar`（已通过 SHA-256 校验）；
